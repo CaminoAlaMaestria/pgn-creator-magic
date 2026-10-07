@@ -143,3 +143,16 @@
     color: var(--color-foreground);
   }
 }
+
+.pgn-editor-mirror,
+.pgn-editor-input {
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 8;
+}
+
+.pgn-editor-input {
+  color: transparent;
+  caret-color: var(--foreground);
+}

@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Keep PGN error highlighting in a mirrored textarea component, using parser-reported tokens and a game-level fallback, so editing preserves the original PGN text.
