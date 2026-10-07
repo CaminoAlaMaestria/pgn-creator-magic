@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, FilePlus, FileUp, Loader2, RefreshCw, ClipboardPaste } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { PgnEditor, locatePgnError } from "@/components/PgnEditor";
 import { ChessBoard } from "@/components/ChessBoard";
 import { convertToPgn } from "@/lib/pgn.functions";
 
@@ -27,7 +27,6 @@ type Game = { headers: Record<string, string | undefined>; fens: string[]; sans:
 
 function splitGames(pgn: string): string[] {
   return pgn
-    .replace(/\r/g, "")
     .split(/\n\s*\n(?=\s*\[Event )/)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -39,11 +38,14 @@ function parseGame(text: string): Game {
     c.loadPgn(text);
     const headers = c.getHeaders() as Record<string, string>;
     const hist = c.history({ verbose: true });
-    const fens = hist.length ? [hist[0]!.before, ...hist.map((m) => m.after)] : [c.fen()];
+    const first = hist[0];
+    const fens = first ? [first.before, ...hist.map((m) => m.after)] : [c.fen()];
     return { headers, fens, sans: hist.map((m) => m.san) };
   } catch (e) {
     const headers: Record<string, string> = {};
-    for (const m of text.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) headers[m[1]!] = m[2]!;
+    for (const m of text.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) {
+      if (m[1] && m[2] !== undefined) headers[m[1]] = m[2];
+    }
     let fen = new Chess().fen();
     if (headers["FEN"]) {
       try { fen = new Chess(headers["FEN"]).fen(); } catch {}
@@ -87,6 +89,16 @@ function Index() {
 
   const games = useMemo(() => splitGames(pgn).map(parseGame), [pgn]);
   const game = games[gi];
+  const errorRanges = useMemo(() => {
+    let offset = 0;
+    return splitGames(pgn).flatMap((text, index) => {
+      const start = pgn.indexOf(text, offset);
+      if (start < 0) return [];
+      offset = start + text.length;
+      const error = games[index]?.error;
+      return error ? locatePgnError(text, error).map((range) => ({ start: start + range.start, end: start + range.end })) : [];
+    });
+  }, [pgn, games]);
 
   useEffect(() => { if (gi >= games.length) setGi(0); }, [games.length, gi]);
   useEffect(() => { setPly(game ? game.fens.length - 1 : 0); }, [gi, pgn]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -197,11 +209,10 @@ function Index() {
               <h2 className="font-display text-lg">Editor PGN</h2>
               <span className="text-xs text-muted-foreground">{games.length} partida(s)</span>
             </div>
-            <Textarea
+            <PgnEditor
               value={pgn}
-              onChange={(e) => setPgn(e.target.value)}
-              placeholder={'[Event "?"]\n[Site "?"]\n...\n\n1. e4 e5 2. Nf3 { comentario } *'}
-              className="min-h-[360px] font-mono text-sm"
+              onChange={setPgn}
+              errors={errorRanges}
             />
             {notes && <p className="mt-3 rounded-md bg-muted p-3 text-sm text-muted-foreground"><strong>Notas:</strong> {notes}</p>}
           </div>
