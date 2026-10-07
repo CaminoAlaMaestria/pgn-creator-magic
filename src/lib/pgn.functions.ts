@@ -18,7 +18,7 @@ Reglas:
 - En "notes" explica brevemente (en español) dudas o partes ilegibles.`;
 
 export const convertToPgn = createServerFn({ method: "POST" })
-  .inputValidator((d: Input) => {
+  .validator((d: Input) => {
     if (!d?.data || !d.kind) throw new Error("Archivo vacío");
     return d;
   })
