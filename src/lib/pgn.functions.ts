@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 type Input = {
   kind: "pdf" | "image" | "text";
   filename: string;
+  existing?: string;
   data: string; // base64 (pdf), data URL (image) or plain text
 };
 
@@ -33,6 +34,11 @@ export const convertToPgn = createServerFn({ method: "POST" })
       content.push({ type: "input_file", filename: data.filename, file_data: `data:application/pdf;base64,${data.data}` });
     else if (data.kind === "image") content.push({ type: "input_image", image_url: data.data });
     else content.push({ type: "input_text", text: data.data.slice(0, 200000) });
+    if (data.existing?.trim())
+      content.push({
+        type: "input_text",
+        text: `PGN ACTUAL (ya existente). FUSIONA el nuevo contenido con este PGN y devuelve el PGN COMPLETO resultante en "pgn". Conserva todas las partidas, jugadas, comentarios y tags existentes sin perder nada. Si el nuevo contenido (p. ej. un diagrama, comentarios, variantes o la continuación) corresponde a una partida existente, intégralo en ella en el punto adecuado (diagrama: comentario { [#] } en la jugada cuya posición coincida; si coincide con la posición inicial, usa SetUp/FEN). Si es material nuevo e independiente, añádelo como partida nueva al final. En "notes" explica qué se añadió y dónde.\n\n${data.existing.slice(0, 200000)}`,
+      });
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
       method: "POST",
