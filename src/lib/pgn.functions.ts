@@ -23,7 +23,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
+    const key = process.env["LOVABLE_API_KEY"];
     if (!key) throw new Error("Falta configuración del servicio de IA");
 
     const content: unknown[] = [

@@ -4,7 +4,7 @@ const GLYPH: Record<string, string> = {
 };
 
 export function ChessBoard({ fen, flipped = false }: { fen: string; flipped?: boolean }) {
-  const rows = fen.split(" ")[0].split("/").map((r) => {
+  const rows = (fen.split(" ")[0] ?? "").split("/").map((r) => {
     const cells: string[] = [];
     for (const c of r) {
       if (/\d/.test(c)) for (let i = 0; i < +c; i++) cells.push("");
@@ -27,7 +27,7 @@ export function ChessBoard({ fen, flipped = false }: { fen: string; flipped?: bo
               >
                 {p && (
                   <span
-                    className={`select-none leading-none text-[min(8vw,2.6rem)] ${p[0] === "w" ? "text-piece-white [text-shadow:0_0_2px_var(--piece-black),0_0_1px_var(--piece-black)]" : "text-piece-black"}`}
+                    className={`select-none leading-none text-[min(8vw,2.6rem)] ${p.startsWith("w") ? "text-piece-white [text-shadow:0_0_2px_var(--piece-black),0_0_1px_var(--piece-black)]" : "text-piece-black"}`}
                   >
                     {GLYPH[p]}
                   </span>

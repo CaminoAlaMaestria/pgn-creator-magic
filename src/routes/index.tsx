@@ -23,7 +23,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Game = { headers: Record<string, string>; fens: string[]; sans: string[]; error?: string };
+type Game = { headers: Record<string, string | undefined>; fens: string[]; sans: string[]; error?: string };
 
 function splitGames(pgn: string): string[] {
   return pgn
@@ -39,14 +39,14 @@ function parseGame(text: string): Game {
     c.loadPgn(text);
     const headers = c.getHeaders() as Record<string, string>;
     const hist = c.history({ verbose: true });
-    const fens = hist.length ? [hist[0].before, ...hist.map((m) => m.after)] : [c.fen()];
+    const fens = hist.length ? [hist[0]!.before, ...hist.map((m) => m.after)] : [c.fen()];
     return { headers, fens, sans: hist.map((m) => m.san) };
   } catch (e) {
     const headers: Record<string, string> = {};
-    for (const m of text.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) headers[m[1]] = m[2];
+    for (const m of text.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) headers[m[1]!] = m[2]!;
     let fen = new Chess().fen();
-    if (headers.FEN) {
-      try { fen = new Chess(headers.FEN).fen(); } catch {}
+    if (headers["FEN"]) {
+      try { fen = new Chess(headers["FEN"]).fen(); } catch {}
     }
     return { headers, fens: [fen], sans: [], error: e instanceof Error ? e.message : String(e) };
   }
@@ -205,7 +205,7 @@ function Index() {
                   onClick={() => setGi(i)}
                   className={`rounded-full border px-3 py-1 text-xs transition ${i === gi ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent"} ${g.error ? "border-destructive" : ""}`}
                 >
-                  {i + 1}. {g.headers.White ?? "?"} – {g.headers.Black ?? "?"}
+                  {i + 1}. {g.headers["White"] ?? "?"} – {g.headers["Black"] ?? "?"}
                 </button>
               ))}
             </div>
@@ -213,9 +213,9 @@ function Index() {
 
           {game && (
             <div>
-              <h3 className="font-display text-xl">{game.headers.White ?? "?"} — {game.headers.Black ?? "?"}</h3>
+              <h3 className="font-display text-xl">{game.headers["White"] ?? "?"} — {game.headers["Black"] ?? "?"}</h3>
               <p className="text-sm text-muted-foreground">
-                {[game.headers.Event, game.headers.Date, game.headers.Result].filter((x) => x && x !== "?").join(" · ")}
+                {[game.headers["Event"], game.headers["Date"], game.headers["Result"]].filter((x) => x && x !== "?").join(" · ")}
               </p>
             </div>
           )}
