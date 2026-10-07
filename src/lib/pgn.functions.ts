@@ -1,0 +1,109 @@
+import { createServerFn } from "@tanstack/react-start";
+
+type Input = {
+  kind: "pdf" | "image" | "text";
+  filename: string;
+  data: string; // base64 (pdf), data URL (image) or plain text
+};
+
+const SYSTEM = `Eres un experto en ajedrez y en el formato PGN (Portable Game Notation, estándar de exportación).
+Tu tarea: convertir el contenido proporcionado (texto, libro, revista, captura de pantalla, diagramas) en PGN válido e importable en bases de datos (ChessBase, Lichess, SCID).
+Reglas:
+- Detecta TODAS las partidas y fragmentos. Cada partida lleva los 7 tags obligatorios: Event, Site, Date (formato YYYY.MM.DD, usa ?? si se desconoce), Round, White, Black, Result. Añade ECO, Annotator, etc. si aparecen.
+- Movimientos en SAN inglés (K Q R B N, nunca R D T A C en español). Convierte notación descriptiva o figurina a SAN. Las jugadas deben ser legales.
+- Texto explicativo -> comentarios entre llaves { }. Nunca uses llaves dentro de un comentario. Variantes entre paréntesis ( ). Valoraciones con NAG ($1 !, $2 ?, $3 !!, $4 ??, $5 !?, $6 ?!, $14 +=, etc.).
+- Diagramas / imágenes de posiciones: lee la posición pieza por pieza y conviértela a FEN completo. Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama).
+- Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
+- Terminación: cada partida termina con su resultado (1-0, 0-1, 1/2-1/2 o *). Separa partidas con una línea en blanco.
+- En "notes" explica brevemente (en español) dudas o partes ilegibles.`;
+
+export const convertToPgn = createServerFn({ method: "POST" })
+  .inputValidator((d: Input) => {
+    if (!d?.data || !d.kind) throw new Error("Archivo vacío");
+    return d;
+  })
+  .handler(async ({ data }) => {
+    const key = process.env.LOVABLE_API_KEY;
+    if (!key) throw new Error("Falta configuración del servicio de IA");
+
+    const content: unknown[] = [
+      { type: "input_text", text: `Convierte a PGN el siguiente contenido (archivo: ${data.filename}).` },
+    ];
+    if (data.kind === "pdf")
+      content.push({ type: "input_file", filename: data.filename, file_data: `data:application/pdf;base64,${data.data}` });
+    else if (data.kind === "image") content.push({ type: "input_image", image_url: data.data });
+    else content.push({ type: "input_text", text: data.data.slice(0, 200000) });
+
+    const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Lovable-API-Key": key,
+        "X-Lovable-AIG-SDK": "fetch",
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-6-astra",
+        stream: true,
+        store: false,
+        reasoning: { effort: "medium" },
+        instructions: SYSTEM,
+        input: [{ role: "user", content }],
+        text: {
+          format: {
+            type: "json_schema",
+            name: "pgn_result",
+            strict: true,
+            schema: {
+              type: "object",
+              additionalProperties: false,
+              required: ["pgn", "notes"],
+              properties: { pgn: { type: "string" }, notes: { type: "string" } },
+            },
+          },
+        },
+      }),
+    });
+
+    if (!res.ok || !res.body) {
+      const t = await res.text().catch(() => "");
+      let msg = `Error del servicio de IA (${res.status})`;
+      if (res.status === 429) msg = "Demasiadas solicitudes, espera un momento e inténtalo de nuevo.";
+      else if (res.status === 402) msg = "Sin créditos de IA disponibles.";
+      else {
+        try {
+          const j = JSON.parse(t);
+          msg = j?.error?.message || j?.message || msg;
+        } catch {}
+      }
+      throw new Error(msg);
+    }
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    let out = "";
+    let failure = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue;
+        const p = line.slice(5).trim();
+        if (!p || p === "[DONE]") continue;
+        try {
+          const ev = JSON.parse(p);
+          if (ev.type === "response.output_text.delta") out += ev.delta;
+          else if (ev.type === "response.failed" || ev.type === "error")
+            failure = ev.response?.error?.message || ev.message || "La conversión falló";
+        } catch {}
+      }
+    }
+    if (failure) throw new Error(failure);
+    if (!out.trim()) throw new Error("No se obtuvo respuesta. Prueba con otro archivo.");
+    const parsed = JSON.parse(out) as { pgn: string; notes: string };
+    return parsed;
+  });
