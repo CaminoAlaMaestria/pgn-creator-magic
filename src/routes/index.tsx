@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, FileUp, Loader2, RefreshCw, ClipboardPaste } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, FilePlus, FileUp, Loader2, RefreshCw, ClipboardPaste } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ChessBoard } from "@/components/ChessBoard";
@@ -99,11 +99,11 @@ function Index() {
       if (file.size > 15 * 1024 * 1024) throw new Error("El archivo supera 15 MB.");
       const payload = await fileToPayload(file);
       if (payload.kind === "text" && !payload.data.trim()) throw new Error("El documento no contiene texto.");
-      const r = await convert({ data: payload });
+      const r = await convert({ data: { ...payload, existing: pgn } });
       setPgn(r.pgn.trim());
       setNotes(r.notes);
       setGi(0);
-      toast.success("Conversión completada");
+      toast.success(pgn.trim() ? "Contenido añadido al PGN" : "Conversión completada");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error al convertir");
     } finally {
@@ -143,7 +143,18 @@ function Index() {
             </div>
           </div>
           {pgn && (
-            <Button onClick={download} className="gap-2"><Download className="h-4 w-4" />Descargar .pgn</Button>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  if (!confirm("¿Empezar un PGN nuevo? Se borrará el actual (descárgalo antes si lo necesitas).")) return;
+                  setPgn(""); setNotes(""); setFileName(""); setPreview(null); setGi(0);
+                }}
+                className="gap-2"
+              ><FilePlus className="h-4 w-4" />Nuevo PGN</Button>
+              <Button onClick={download} className="gap-2"><Download className="h-4 w-4" />Descargar .pgn</Button>
+            </div>
           )}
         </div>
       </header>
@@ -166,13 +177,13 @@ function Index() {
             {busy ? (
               <div className="flex flex-col items-center gap-3">
                 <Loader2 className="h-10 w-10 animate-spin text-primary" />
-                <p className="font-medium">Analizando {fileName}…</p>
+                <p className="font-medium">{pgn.trim() ? "Fusionando" : "Analizando"} {fileName}…</p>
                 <p className="text-sm text-muted-foreground">Leyendo jugadas, comentarios y diagramas. Puede tardar un minuto.</p>
               </div>
             ) : (
               <div className="flex flex-col items-center gap-3">
                 <FileUp className="h-10 w-10 text-primary" />
-                <p className="font-display text-xl">Sube un documento o captura</p>
+                <p className="font-display text-xl">{pgn.trim() ? "Añade más contenido a este PGN" : "Sube un documento o captura"}</p>
                 <p className="text-sm text-muted-foreground">PDF, Word (.docx), TXT o imagen. Arrastra aquí o haz clic.</p>
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><ClipboardPaste className="h-3.5 w-3.5" />También puedes pegar una captura con Ctrl+V</p>
               </div>
