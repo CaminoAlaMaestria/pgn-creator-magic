@@ -59,10 +59,43 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-board-light: var(--board-light);
+  --color-board-dark: var(--board-dark);
+  --color-board-frame: var(--board-frame);
+  --color-piece-white: var(--piece-white);
+  --color-piece-black: var(--piece-black);
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Karla", system-ui, sans-serif;
 }
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.5rem;
+  --background: oklch(0.97 0.015 85);
+  --foreground: oklch(0.22 0.03 50);
+  --card: oklch(0.99 0.01 85);
+  --card-foreground: oklch(0.22 0.03 50);
+  --popover: oklch(0.99 0.01 85);
+  --popover-foreground: oklch(0.22 0.03 50);
+  --primary: oklch(0.42 0.09 40);
+  --primary-foreground: oklch(0.98 0.01 85);
+  --secondary: oklch(0.92 0.025 80);
+  --secondary-foreground: oklch(0.25 0.03 50);
+  --muted: oklch(0.93 0.02 80);
+  --muted-foreground: oklch(0.48 0.03 55);
+  --accent: oklch(0.91 0.035 75);
+  --accent-foreground: oklch(0.25 0.03 50);
+  --destructive: oklch(0.55 0.2 27);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(0.86 0.03 75);
+  --input: oklch(0.86 0.03 75);
+  --ring: oklch(0.42 0.09 40);
+  --board-light: oklch(0.9 0.05 80);
+  --board-dark: oklch(0.6 0.08 55);
+  --board-frame: oklch(0.32 0.05 45);
+  --piece-white: oklch(0.99 0 0);
+  --piece-black: oklch(0.15 0.01 50);
+
+  --x: 0;
   --background: oklch(1 0 0);
   --foreground: oklch(0.129 0.042 264.695);
   --card: oklch(1 0 0);
@@ -138,6 +171,7 @@
   }
 
   body {
+    font-family: var(--font-sans);
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
