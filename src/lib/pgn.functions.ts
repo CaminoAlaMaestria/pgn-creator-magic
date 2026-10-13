@@ -4,6 +4,8 @@ type Input = {
   kind: "pdf" | "image" | "text";
   filename: string;
   existing?: string;
+  scoresheet?: boolean;
+  handwriting?: { name: string; image: string; transcription: string };
   data: string; // base64 (pdf), data URL (image) or plain text
 };
 
@@ -17,7 +19,10 @@ Reglas:
 - Diagramas / imágenes de posiciones: lee la posición pieza por pieza y conviértela a FEN completo. Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama).
 - Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
 - Terminación: cada partida termina con su resultado (1-0, 0-1, 1/2-1/2 o *). Separa partidas con una línea en blanco.
+- Tiempos: si el original indica tiempo consumido por jugada, escríbelo en un comentario tras la jugada como { [%emt H:MM:SS] }; si indica el tiempo restante del reloj, como { [%clk H:MM:SS] }. Ejemplo: e4 { [%emt 0:00:45] } e5 { [%clk 1:29:10] }.
 - En "notes" explica brevemente (en español) dudas o partes ilegibles.`;
+
+const SCORESHEET = `El contenido es una PLANILLA DE PARTIDA ESCRITA A MANO. Lee cada casilla de jugada en orden (columna blancas / negras). Las planillas suelen estar en notación española (R=K, D=Q, T=R, A=B, C=N, peón sin letra): conviértela a SAN inglés. Si un trazo es ambiguo, elige la jugada LEGAL en esa posición que mejor encaje con lo escrito y menciónalo en "notes". Lee también los nombres de jugadores, evento, fecha, ronda y resultado de la cabecera de la planilla, y los tiempos anotados junto a las jugadas.`;
 
 export const convertToPgn = createServerFn({ method: "POST" })
   .validator((d: Input) => {
@@ -28,9 +33,16 @@ export const convertToPgn = createServerFn({ method: "POST" })
     const key = process.env["LOVABLE_API_KEY"];
     if (!key) throw new Error("Falta configuración del servicio de IA");
 
-    const content: unknown[] = [
-      { type: "input_text", text: `Convierte a PGN el siguiente contenido (archivo: ${data.filename}).` },
-    ];
+    const content: unknown[] = [];
+    if (data.scoresheet) content.push({ type: "input_text", text: SCORESHEET });
+    if (data.scoresheet && data.handwriting?.image) {
+      content.push(
+        { type: "input_text", text: `MUESTRA DE REFERENCIA de la letra de "${data.handwriting.name}". Estudia cómo escribe cada letra y número comparando la imagen con su transcripción correcta, y aplica ese conocimiento al leer la planilla.` },
+        { type: "input_image", image_url: data.handwriting.image },
+        { type: "input_text", text: `Transcripción correcta de la muestra:\n${data.handwriting.transcription.slice(0, 5000)}` },
+      );
+    }
+    content.push({ type: "input_text", text: `Convierte a PGN el siguiente contenido (archivo: ${data.filename}).` });
     if (data.kind === "pdf")
       content.push({ type: "input_file", filename: data.filename, file_data: `data:application/pdf;base64,${data.data}` });
     else if (data.kind === "image") content.push({ type: "input_image", image_url: data.data });
