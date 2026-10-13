@@ -12,7 +12,7 @@ import { mainLineAnnotations, normalizePgnAnnotations } from "@/lib/pgn-annotati
 import { formatTime, parseMoveTree, type MoveNode } from "@/lib/pgn-tree";
 import { HandwritingProfiles, type HandwritingProfile } from "@/components/HandwritingProfiles";
 
-function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
+function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
     <>
       {nodes.map((n, i) => (
@@ -154,7 +154,7 @@ function Index() {
       const payload = await fileToPayload(file);
       if (payload.kind === "text" && !payload.data.trim()) throw new Error("El documento no contiene texto.");
       const profile = profiles.find((p) => p.id === profileId);
-      const r = await convert({ data: { ...payload, existing: pgn, scoresheet, handwriting: scoresheet && profile ? { name: profile.name, image: profile.image, transcription: profile.transcription } : undefined } });
+      const r = await convert({ data: { ...payload, existing: pgn, scoresheet, ...(scoresheet && profile ? { handwriting: { name: profile.name, image: profile.image, transcription: profile.transcription } } : {}) } });
       setPgn(r.pgn.trim());
       setNotes(r.notes);
       setGi(0);
