@@ -12,7 +12,8 @@ Tu tarea: convertir el contenido proporcionado (texto, libro, revista, captura d
 Reglas:
 - Detecta TODAS las partidas y fragmentos. Cada partida lleva los 7 tags obligatorios: Event, Site, Date (formato YYYY.MM.DD, usa ?? si se desconoce), Round, White, Black, Result. Añade ECO, Annotator, etc. si aparecen.
 - Movimientos en SAN inglés (K Q R B N, nunca R D T A C en español). Convierte notación descriptiva o figurina a SAN. Las jugadas deben ser legales.
-- Texto explicativo -> comentarios entre llaves { }. Nunca uses llaves dentro de un comentario. Variantes entre paréntesis ( ). Valoraciones con NAG ($1 !, $2 ?, $3 !!, $4 ??, $5 !?, $6 ?!, $14 +=, etc.).
+- Texto explicativo -> comentarios entre llaves { }. Nunca uses llaves dentro de un comentario. Variantes entre paréntesis ( ).
+- Valoraciones de jugada: transcribe SIEMPRE los signos del original. Van PEGADOS a la jugada, sin espacio: e4! Nf3!! Bb5? Qh5?? c5!? g4?! (nunca "e4 !" ni "e4 $1 !"). Las valoraciones de posición se escriben como NAG tras la jugada: $10 (=), $13 (∞), $14 (⩲ +=), $15 (⩱ =+), $16 (± +-), $17 (∓ -+), $18 (+- decisiva), $19 (-+ decisiva). Nunca escribas los símbolos ±, +=, ∞, etc. fuera de comentarios.
 - Diagramas / imágenes de posiciones: lee la posición pieza por pieza y conviértela a FEN completo. Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama).
 - Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
 - Terminación: cada partida termina con su resultado (1-0, 0-1, 1/2-1/2 o *). Separa partidas con una línea en blanco.

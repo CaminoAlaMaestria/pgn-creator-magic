@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { PgnEditor, locatePgnError } from "@/components/PgnEditor";
 import { ChessBoard } from "@/components/ChessBoard";
 import { convertToPgn } from "@/lib/pgn.functions";
+import { mainLineAnnotations, normalizePgnAnnotations } from "@/lib/pgn-annotations";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -35,12 +36,13 @@ function splitGames(pgn: string): string[] {
 function parseGame(text: string): Game {
   const c = new Chess();
   try {
-    c.loadPgn(text);
+    c.loadPgn(normalizePgnAnnotations(text));
     const headers = c.getHeaders() as Record<string, string>;
     const hist = c.history({ verbose: true });
     const first = hist[0];
     const fens = first ? [first.before, ...hist.map((m) => m.after)] : [c.fen()];
-    return { headers, fens, sans: hist.map((m) => m.san) };
+    const notes = mainLineAnnotations(text);
+    return { headers, fens, sans: hist.map((m, i) => m.san + (notes[i] ?? "")) };
   } catch (e) {
     const headers: Record<string, string> = {};
     for (const m of text.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) {
