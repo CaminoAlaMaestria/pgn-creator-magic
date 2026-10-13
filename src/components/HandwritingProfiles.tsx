@@ -7,6 +7,9 @@ export type HandwritingProfile = { id: string; name: string; image: string; tran
 
 const KEY = "pgn-scribe-handwriting-profiles";
 
+const STANDARD = "a b c d e f g h\n1 2 3 4 5 6 7 8\nTorre Caballo Alfil Dama Rey";
+const STANDARD_TRANSCRIPTION = `MUESTRA ESTÁNDAR. La imagen contiene, en este orden:\nLínea 1 (columnas): a b c d e f g h\nLínea 2 (filas): 1 2 3 4 5 6 7 8\nLínea 3 (piezas, de izquierda a derecha): Torre (T=R), Caballo (C=N), Alfil (A=B), Dama (D=Q), Rey (R=K)`;
+
 export function loadProfiles(): HandwritingProfile[] {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "[]"); } catch { return []; }
 }
@@ -36,6 +39,7 @@ export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSe
   const [name, setName] = useState("");
   const [image, setImage] = useState("");
   const [text, setText] = useState("");
+  const [mode, setMode] = useState<"std" | "sheet">("std");
 
   useEffect(() => { const p = loadProfiles(); setProfiles(p); onProfiles(p); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -45,8 +49,9 @@ export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSe
   }
 
   function save() {
-    if (!name.trim() || !image || !text.trim()) { toast.error("Pon nombre, foto de muestra y su transcripción."); return; }
-    const p: HandwritingProfile = { id: crypto.randomUUID(), name: name.trim(), image, transcription: text.trim() };
+    const tr = mode === "std" ? STANDARD_TRANSCRIPTION : text.trim();
+    if (!name.trim() || !image || !tr) { toast.error(mode === "std" ? "Pon nombre y foto de la muestra." : "Pon nombre, foto de muestra y su transcripción."); return; }
+    const p: HandwritingProfile = { id: crypto.randomUUID(), name: name.trim(), image, transcription: tr };
     if (persist([...profiles, p])) { onSelect(p.id); setName(""); setImage(""); setText(""); setOpen(false); toast.success("Perfil guardado"); }
   }
 
@@ -73,11 +78,22 @@ export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSe
           </div>
           {open && (
             <div className="space-y-2 rounded-md border border-border p-3">
-              <p className="text-xs text-muted-foreground">Sube una foto de la letra de la persona y escribe exactamente qué pone. La IA la usará para aprender cómo escribe.</p>
+              <div className="flex gap-3 text-sm">
+                <label className="flex items-center gap-1"><input type="radio" checked={mode === "std"} onChange={() => setMode("std")} className="accent-primary" />Muestra recomendada</label>
+                <label className="flex items-center gap-1"><input type="radio" checked={mode === "sheet"} onChange={() => setMode("sheet")} className="accent-primary" />Foto de planilla</label>
+              </div>
+              {mode === "std" ? (
+                <div className="rounded-md bg-muted p-2 text-xs">
+                  <p className="mb-1 text-muted-foreground">Recomendado: escribe a mano en un papel, en este orden, y hazle una foto. No hace falta transcribir nada.</p>
+                  <pre className="font-mono text-foreground">{STANDARD}</pre>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Sube una foto de una planilla y escribe exactamente qué pone.</p>
+              )}
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre (ej. Mi letra)" className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm" />
               <input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setImage(await shrink(f)); }} className="text-sm" />
               {image && <img src={image} alt="Muestra de letra" className="max-h-40 rounded border border-border object-contain" />}
-              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="Transcripción correcta, ej.: 1. e4 c5 2. Cf3 d6 …" className="w-full rounded-md border border-input bg-background px-2 py-1.5 font-mono text-sm" />
+              {mode === "sheet" && <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="Transcripción correcta, ej.: 1. e4 c5 2. Cf3 d6 …" className="w-full rounded-md border border-input bg-background px-2 py-1.5 font-mono text-sm" />}
               <Button size="sm" onClick={save}>Guardar perfil</Button>
             </div>
           )}

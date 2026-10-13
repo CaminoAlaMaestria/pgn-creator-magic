@@ -191,7 +191,9 @@ function Index() {
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
           <div className="flex items-center gap-3">
-            <span className="text-3xl text-primary">♞</span>
+            <a href="/icon-512.png" download="pgn-scribe-icon-512.png" title="Descargar icono (512×512 PNG)">
+              <img src="/icon-512.png" alt="PGN Scribe" width={40} height={40} className="h-10 w-10 rounded-lg" />
+            </a>
             <div>
               <h1 className="font-display text-2xl font-semibold tracking-tight">PGN Scribe</h1>
               <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
