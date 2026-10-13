@@ -9,6 +9,36 @@ import { PgnEditor, locatePgnError } from "@/components/PgnEditor";
 import { ChessBoard } from "@/components/ChessBoard";
 import { convertToPgn } from "@/lib/pgn.functions";
 import { mainLineAnnotations, normalizePgnAnnotations } from "@/lib/pgn-annotations";
+import { formatTime, parseMoveTree, type MoveNode } from "@/lib/pgn-tree";
+import { HandwritingProfiles, type HandwritingProfile } from "@/components/HandwritingProfiles";
+
+function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
+  return (
+    <>
+      {nodes.map((n, i) => (
+        <span key={n.id}>
+          {(n.white || i === 0) && <span className="text-muted-foreground">{n.moveNumber}{n.white ? "." : "..."} </span>}
+          <button
+            onClick={() => onPick(n, !!main, i)}
+            className={`rounded px-1 ${activeFen === n.fen ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
+          >
+            {n.san}{n.glyph}
+          </button>
+          {(n.time || n.clock) && (
+            <span className="ml-0.5 rounded bg-muted px-1 text-[11px] text-muted-foreground" title={n.time ? "Tiempo consumido" : "Reloj restante"}>
+              ⏱ {formatTime((n.time ?? n.clock)!)}
+            </span>
+          )}{" "}
+          {n.variations.map((v, k) => (
+            <span key={k} className={main ? "my-1 block border-l-2 border-primary/30 pl-3 text-muted-foreground" : "text-muted-foreground"}>
+              ( <MoveLine nodes={v} activeFen={activeFen} onPick={onPick} /> ){" "}
+            </span>
+          ))}
+        </span>
+      ))}
+    </>
+  );
+}
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -87,23 +117,33 @@ function Index() {
   const [gi, setGi] = useState(0);
   const [ply, setPly] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [varFen, setVarFen] = useState<string | null>(null);
+  const [scoresheet, setScoresheet] = useState(false);
+  const [profileId, setProfileId] = useState("");
+  const [profiles, setProfiles] = useState<HandwritingProfile[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const games = useMemo(() => splitGames(pgn).map(parseGame), [pgn]);
+  const texts = useMemo(() => splitGames(pgn), [pgn]);
+  const games = useMemo(() => texts.map(parseGame), [texts]);
   const game = games[gi];
+  const tree = useMemo(() => {
+    const text = texts[gi];
+    if (!text || !game || game.error) return null;
+    try { return parseMoveTree(text, game.fens[0]); } catch { return null; }
+  }, [texts, gi, game]);
   const errorRanges = useMemo(() => {
     let offset = 0;
-    return splitGames(pgn).flatMap((text, index) => {
+    return texts.flatMap((text, index) => {
       const start = pgn.indexOf(text, offset);
       if (start < 0) return [];
       offset = start + text.length;
       const error = games[index]?.error;
       return error ? locatePgnError(text, error).map((range) => ({ start: start + range.start, end: start + range.end })) : [];
     });
-  }, [pgn, games]);
+  }, [pgn, texts, games]);
 
   useEffect(() => { if (gi >= games.length) setGi(0); }, [games.length, gi]);
-  useEffect(() => { setPly(game ? game.fens.length - 1 : 0); }, [gi, pgn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setVarFen(null); setPly(game ? game.fens.length - 1 : 0); }, [gi, pgn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleFile(file: File) {
     setBusy(true);
@@ -113,7 +153,8 @@ function Index() {
       if (file.size > 15 * 1024 * 1024) throw new Error("El archivo supera 15 MB.");
       const payload = await fileToPayload(file);
       if (payload.kind === "text" && !payload.data.trim()) throw new Error("El documento no contiene texto.");
-      const r = await convert({ data: { ...payload, existing: pgn } });
+      const profile = profiles.find((p) => p.id === profileId);
+      const r = await convert({ data: { ...payload, existing: pgn, scoresheet, handwriting: scoresheet && profile ? { name: profile.name, image: profile.image, transcription: profile.transcription } : undefined } });
       setPgn(r.pgn.trim());
       setNotes(r.notes);
       setGi(0);
@@ -143,7 +184,7 @@ function Index() {
     a.click();
   }
 
-  const fen = game?.fens[Math.min(ply, game.fens.length - 1)] ?? new Chess().fen();
+  const fen = varFen ?? game?.fens[Math.min(ply, game.fens.length - 1)] ?? new Chess().fen();
 
   return (
     <div className="min-h-screen bg-background">
@@ -204,6 +245,8 @@ function Index() {
             )}
           </div>
 
+          <HandwritingProfiles scoresheet={scoresheet} onScoresheet={setScoresheet} selectedId={profileId} onSelect={setProfileId} onProfiles={setProfiles} />
+
           {preview && <img src={preview} alt="Captura subida" className="max-h-64 w-full rounded-lg border border-border object-contain" />}
 
           <div>
@@ -247,10 +290,10 @@ function Index() {
           <div className="mx-auto max-w-[520px]"><ChessBoard fen={fen} flipped={flipped} /></div>
 
           <div className="flex justify-center gap-2">
-            <Button variant="outline" size="icon" onClick={() => setPly(0)}><ChevronsLeft className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" onClick={() => setPly((p) => Math.max(0, p - 1))}><ChevronLeft className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" onClick={() => setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1))}><ChevronRight className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" onClick={() => setPly((game?.fens.length ?? 1) - 1)}><ChevronsRight className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly(0); }}><ChevronsLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly((p) => Math.max(0, p - 1)); }}><ChevronLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1)); }}><ChevronRight className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly((game?.fens.length ?? 1) - 1); }}><ChevronsRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="icon" onClick={() => setFlipped((f) => !f)} title="Girar tablero"><RefreshCw className="h-4 w-4" /></Button>
           </div>
 
@@ -260,13 +303,22 @@ function Index() {
             </p>
           )}
 
-          {game && game.sans.length > 0 && (
+          {tree && tree.length > 0 ? (
+            <div className="max-h-80 overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-sm leading-7">
+              <MoveLine
+                nodes={tree}
+                activeFen={varFen ?? (ply > 0 ? game?.fens[ply] : undefined)}
+                onPick={(n, main, idx) => { if (main) { setVarFen(null); setPly(idx + 1); } else setVarFen(n.fen); }}
+                main
+              />
+            </div>
+          ) : game && game.sans.length > 0 && (
             <div className="max-h-56 overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-sm leading-7">
               {game.sans.map((san, i) => (
                 <span key={i}>
                   {i % 2 === 0 && <span className="text-muted-foreground">{Math.floor(i / 2) + 1}. </span>}
                   <button
-                    onClick={() => setPly(i + 1)}
+                    onClick={() => { setVarFen(null); setPly(i + 1); }}
                     className={`rounded px-1 ${ply === i + 1 ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
                   >
                     {san}
