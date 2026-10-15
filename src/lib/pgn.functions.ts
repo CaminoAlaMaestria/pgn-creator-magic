@@ -53,6 +53,47 @@ export const convertToPgn = createServerFn({ method: "POST" })
         text: `PGN ACTUAL (ya existente). FUSIONA el nuevo contenido con este PGN y devuelve el PGN COMPLETO resultante en "pgn". Conserva todas las partidas, jugadas, comentarios y tags existentes sin perder nada. Si el nuevo contenido (p. ej. un diagrama, comentarios, variantes o la continuación) corresponde a una partida existente, intégralo en ella en el punto adecuado (diagrama: comentario { [#] } en la jugada cuya posición coincida; si coincide con la posición inicial, usa SetUp/FEN). Si es material nuevo e independiente, añádelo como partida nueva al final. En "notes" explica qué se añadió y dónde.\n\n${data.existing.slice(0, 200000)}`,
       });
 
+    const gkey = process.env["GOOGLE_API_KEY"];
+    if (gkey) {
+      const parts = (content as Record<string, string>[]).map((c) => {
+        if (c.type === "input_text") return { text: c.text };
+        const url = c.type === "input_image" ? c.image_url : c.file_data;
+        const m = /^data:([^;]+);base64,(.*)$/s.exec(url || "");
+        if (!m) return { text: "" };
+        return { inline_data: { mime_type: m[1], data: m[2] } };
+      });
+      const gr = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": gkey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM }] },
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: { pgn: { type: "STRING" }, notes: { type: "STRING" } },
+                required: ["pgn", "notes"],
+              },
+            },
+          }),
+        },
+      );
+      const gt = await gr.text();
+      if (!gr.ok) {
+        if (gr.status === 429) throw new Error("Límite gratuito de Gemini alcanzado, espera un minuto.");
+        let msg = `Error de Gemini (${gr.status})`;
+        try { msg = JSON.parse(gt)?.error?.message || msg; } catch {}
+        throw new Error(msg);
+      }
+      const gj = JSON.parse(gt);
+      const txt = (gj?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
+      if (!txt.trim()) throw new Error("Gemini no devolvió respuesta. Prueba con otro archivo.");
+      return JSON.parse(txt) as { pgn: string; notes: string };
+    }
+
     const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
       method: "POST",
       headers: {
