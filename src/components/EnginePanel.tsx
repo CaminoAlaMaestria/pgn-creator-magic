@@ -9,7 +9,8 @@ function pvToSan(fen: string, pv: string[]) {
   const c = new Chess(fen);
   const out: string[] = [];
   for (const m of pv.slice(0, 10)) {
-    try { out.push(c.move(m[4] ? { from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] } : { from: m.slice(0, 2), to: m.slice(2, 4) }).san); } catch { break; }
+    const p = m[4];
+    try { out.push(c.move(p ? { from: m.slice(0, 2), to: m.slice(2, 4), promotion: p } : { from: m.slice(0, 2), to: m.slice(2, 4) }).san); } catch { break; }
   }
   return out;
 }
