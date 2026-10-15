@@ -84,6 +84,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
       const gt = await gr.text();
       if (!gr.ok) {
         if (gr.status === 429) throw new Error("Límite gratuito de Gemini alcanzado, espera un minuto.");
+        if (gr.status === 503) throw new Error("Gemini está saturado ahora mismo, inténtalo de nuevo en unos segundos.");
         let msg = `Error de Gemini (${gr.status})`;
         try { msg = JSON.parse(gt)?.error?.message || msg; } catch {}
         throw new Error(msg);
