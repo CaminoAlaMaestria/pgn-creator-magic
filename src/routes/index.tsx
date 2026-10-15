@@ -11,6 +11,11 @@ import { convertToPgn } from "@/lib/pgn.functions";
 import { mainLineAnnotations, normalizePgnAnnotations } from "@/lib/pgn-annotations";
 import { formatTime, parseMoveTree, type MoveNode } from "@/lib/pgn-tree";
 import { HandwritingProfiles, type HandwritingProfile } from "@/components/HandwritingProfiles";
+import { BoardEditor } from "@/components/BoardEditor";
+import { EnginePanel } from "@/components/EnginePanel";
+import { DatabasePanel } from "@/components/DatabasePanel";
+import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
+import { Pencil } from "lucide-react";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
@@ -122,6 +127,11 @@ function Index() {
   const [profileId, setProfileId] = useState("");
   const [profiles, setProfiles] = useState<HandwritingProfile[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [best, setBest] = useState<string | undefined>(undefined);
+  const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
+  useEffect(() => { setBoardStyle(loadBoardStyle()); }, []);
+  function updateStyle(s: BoardStyle) { setBoardStyle(s); saveBoardStyle(s); }
 
   const texts = useMemo(() => splitGames(pgn), [pgn]);
   const games = useMemo(() => texts.map(parseGame), [texts]);
@@ -354,6 +364,9 @@ function Index() {
           )}
 
           <p className="break-all text-center font-mono text-xs text-muted-foreground">{fen}</p>
+          <EnginePanel fen={fen} onBest={setBest} />
+          </>)}
+          <DatabasePanel pgn={pgn} onOpen={(p, name) => { setPgn(p); setNotes(""); setFileName(name); setGi(0); }} />
         </section>
       </main>
     </div>
