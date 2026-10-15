@@ -11,6 +11,11 @@ import { convertToPgn } from "@/lib/pgn.functions";
 import { mainLineAnnotations, normalizePgnAnnotations } from "@/lib/pgn-annotations";
 import { formatTime, parseMoveTree, type MoveNode } from "@/lib/pgn-tree";
 import { HandwritingProfiles, type HandwritingProfile } from "@/components/HandwritingProfiles";
+import { BoardEditor } from "@/components/BoardEditor";
+import { EnginePanel } from "@/components/EnginePanel";
+import { DatabasePanel } from "@/components/DatabasePanel";
+import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
+import { Pencil } from "lucide-react";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
@@ -122,6 +127,11 @@ function Index() {
   const [profileId, setProfileId] = useState("");
   const [profiles, setProfiles] = useState<HandwritingProfile[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [best, setBest] = useState<string | undefined>(undefined);
+  const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
+  useEffect(() => { setBoardStyle(loadBoardStyle()); }, []);
+  function updateStyle(s: BoardStyle) { setBoardStyle(s); saveBoardStyle(s); }
 
   const texts = useMemo(() => splitGames(pgn), [pgn]);
   const games = useMemo(() => texts.map(parseGame), [texts]);
@@ -289,7 +299,30 @@ function Index() {
             </div>
           )}
 
-          <div className="mx-auto max-w-[520px]"><ChessBoard fen={fen} flipped={flipped} /></div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Button size="sm" variant={editing ? "default" : "outline"} className="gap-1" onClick={() => setEditing((e) => !e)}><Pencil className="h-3 w-3" />{editing ? "Cerrar editor" : "Editar tablero"}</Button>
+            <select aria-label="Tablero" value={boardStyle.theme} onChange={(e) => updateStyle({ ...boardStyle, theme: e.target.value })} className="ml-auto rounded border border-input bg-background px-2 py-1">
+              {BOARD_THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <select aria-label="Piezas" value={boardStyle.pieces} onChange={(e) => updateStyle({ ...boardStyle, pieces: e.target.value })} className="rounded border border-input bg-background px-2 py-1">
+              {PIECE_SETS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+
+          {editing ? (
+            <BoardEditor
+              initialFen={fen}
+              style={boardStyle}
+              onInsert={(f) => {
+                const g = `[Event "Posición"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n[SetUp "1"]\n[FEN "${f}"]\n\n*`;
+                setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + g);
+                setGi(games.length);
+                setEditing(false);
+                toast.success("Posición añadida al PGN");
+              }}
+            />
+          ) : (<>
+          <div className="mx-auto max-w-[520px]"><ChessBoard fen={fen} flipped={flipped} style={boardStyle} arrow={best} /></div>
 
           <div className="flex justify-center gap-2">
             <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly(0); }}><ChevronsLeft className="h-4 w-4" /></Button>
@@ -331,6 +364,9 @@ function Index() {
           )}
 
           <p className="break-all text-center font-mono text-xs text-muted-foreground">{fen}</p>
+          <EnginePanel fen={fen} onBest={setBest} />
+          </>)}
+          <DatabasePanel pgn={pgn} onOpen={(p, name) => { setPgn(p); setNotes(""); setFileName(name); setGi(0); }} />
         </section>
       </main>
     </div>
