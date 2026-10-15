@@ -55,7 +55,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
 
     const gkey = process.env["GOOGLE_API_KEY"];
     if (gkey) {
-      const parts = (content as Record<string, string>[]).map((c) => {
+      const parts = (content as { type: string; text?: string; image_url?: string; file_data?: string }[]).map((c) => {
         if (c.type === "input_text") return { text: c.text };
         const url = c.type === "input_image" ? c.image_url : c.file_data;
         const m = /^data:([^;]+);base64,(.*)$/s.exec(url || "");
