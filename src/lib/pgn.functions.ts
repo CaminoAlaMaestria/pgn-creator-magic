@@ -62,30 +62,33 @@ export const convertToPgn = createServerFn({ method: "POST" })
         if (!m) return { text: "" };
         return { inline_data: { mime_type: m[1], data: m[2] } };
       });
-      const gr = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": gkey },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM }] },
-            contents: [{ role: "user", parts }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseSchema: {
-                type: "OBJECT",
-                properties: { pgn: { type: "STRING" }, notes: { type: "STRING" } },
-                required: ["pgn", "notes"],
-              },
-            },
-          }),
+      const body = JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: { pgn: { type: "STRING" }, notes: { type: "STRING" } },
+            required: ["pgn", "notes"],
+          },
         },
-      );
-      const gt = await gr.text();
-      if (!gr.ok) {
-        if (gr.status === 429) throw new Error("Límite gratuito de Gemini alcanzado, espera un minuto.");
-        if (gr.status === 503) throw new Error("Gemini está saturado ahora mismo, inténtalo de nuevo en unos segundos.");
-        let msg = `Error de Gemini (${gr.status})`;
+      });
+      const models = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.8-flash"];
+      let gr: Response | null = null;
+      let gt = "";
+      for (const model of models) {
+        gr = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gkey }, body },
+        );
+        gt = await gr.text();
+        if (gr.ok || ![429, 500, 503, 404].includes(gr.status)) break;
+      }
+      if (!gr || !gr.ok) {
+        if (gr?.status === 429) throw new Error("Límite gratuito de Gemini alcanzado, espera un minuto.");
+        if (gr?.status === 503) throw new Error("Gemini está saturado ahora mismo, inténtalo de nuevo en unos segundos.");
+        let msg = `Error de Gemini (${gr?.status})`;
         try { msg = JSON.parse(gt)?.error?.message || msg; } catch {}
         throw new Error(msg);
       }
