@@ -16,7 +16,14 @@ Reglas:
 - Movimientos en SAN inglés (K Q R B N, nunca R D T A C en español). Convierte notación descriptiva o figurina a SAN. Las jugadas deben ser legales.
 - Texto explicativo -> comentarios entre llaves { }. Nunca uses llaves dentro de un comentario. Variantes entre paréntesis ( ).
 - Valoraciones de jugada: transcribe SIEMPRE los signos del original. Van PEGADOS a la jugada, sin espacio: e4! Nf3!! Bb5? Qh5?? c5!? g4?! (nunca "e4 !" ni "e4 $1 !"). Las valoraciones de posición se escriben como NAG tras la jugada: $10 (=), $13 (∞), $14 (⩲ +=), $15 (⩱ =+), $16 (± +-), $17 (∓ -+), $18 (+- decisiva), $19 (-+ decisiva). Nunca escribas los símbolos ±, +=, ∞, etc. fuera de comentarios.
-- Diagramas / imágenes de posiciones: lee la posición pieza por pieza y conviértela a FEN completo. Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama).
+- Diagramas / imágenes de posiciones: aplica este PROTOCOLO ESTRICTO para el FEN:
+  1. Orienta el tablero: localiza las coordenadas (a-h, 1-8). Si no hay, asume blancas abajo (casilla h1 clara abajo a la derecha). Si el tablero está girado, compénsalo.
+  2. Escanea fila por fila de la 8 a la 1 y, dentro de cada fila, columna a → h, casilla por casilla. Anota mentalmente cada pieza con su casilla (p. ej. Db4, Rb3, Cc1, rd1) antes de escribir el FEN.
+  3. Mayúsculas = blancas (K Q R B N P), minúsculas = negras (k q r b n p). Distingue el color por el relleno de la figura, no por el color de la casilla.
+  4. Cada fila DEBE sumar exactamente 8 (piezas + dígitos de casillas vacías contiguas). Fila vacía = 8. Debe haber exactamente 8 filas separadas por "/", un solo rey de cada color y ningún peón en las filas 1 u 8. Verifica esto antes de responder; si falla, vuelve a escanear.
+  5. Turno: busca el indicador (círculo/triángulo blanco o negro junto al tablero, o texto "Juegan blancas/negras", "White/Black to move", "mate en N" con el bando que juega). Por defecto "w".
+  6. Resto de campos en diagramas: "- - 0 1" salvo que se indique otra cosa.
+  Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama). En "notes" lista las piezas leídas por casilla para que el usuario pueda comprobarlas.
 - Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
 - Terminación: cada partida termina con su resultado (1-0, 0-1, 1/2-1/2 o *). Separa partidas con una línea en blanco.
 - Tiempos: si el original indica tiempo consumido por jugada, escríbelo en un comentario tras la jugada como { [%emt H:MM:SS] }; si indica el tiempo restante del reloj, como { [%clk H:MM:SS] }. Ejemplo: e4 { [%emt 0:00:45] } e5 { [%clk 1:29:10] }.

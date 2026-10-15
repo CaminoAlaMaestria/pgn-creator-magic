@@ -13,18 +13,19 @@ export function loadProfiles(): EngineProfile[] {
 }
 export function saveProfiles(p: EngineProfile[]) { localStorage.setItem(PROFILES_KEY, JSON.stringify(p)); }
 
-let latest: Promise<{ version: string; files: string[] }> | null = null;
+let latest: Promise<string> | null = null;
 export function latestStockfish() {
-  latest ??= fetch("https://unpkg.com/stockfish@latest/?meta")
+  // npm registry allows CORS (unpkg ?meta does not); fall back to known version.
+  latest ??= fetch("https://registry.npmjs.org/stockfish/latest")
     .then((r) => r.json())
-    .then((m: { version: string; files: { path: string }[] }) => ({ version: m.version, files: m.files.map((f) => f.path) }));
+    .then((m: { version: string }) => m.version)
+    .catch(() => "19.0.1");
   return latest;
 }
 
 export async function createEngine(variant: EngineProfile["variant"], onLine: (l: string) => void) {
-  const { version, files } = await latestStockfish();
-  const js = files.find((f) => f.startsWith("/bin/") && f.endsWith(`-${variant}.js`));
-  if (!js) throw new Error("No se encontró el motor");
+  const version = await latestStockfish();
+  const js = `/bin/stockfish-${version.split(".")[0]}-${variant}.js`;
   const base = `https://unpkg.com/stockfish@${version}`;
   const wasm = base + js.replace(/\.js$/, ".wasm");
   const blob = new Blob([`importScripts(${JSON.stringify(base + js)});`], { type: "application/javascript" });
