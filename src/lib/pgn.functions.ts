@@ -23,6 +23,8 @@ Reglas:
   4. Cada fila DEBE sumar exactamente 8 (piezas + dígitos de casillas vacías contiguas). Fila vacía = 8. Debe haber exactamente 8 filas separadas por "/", un solo rey de cada color y ningún peón en las filas 1 u 8. Verifica esto antes de responder; si falla, vuelve a escanear.
   5. Turno: busca el indicador (círculo/triángulo blanco o negro junto al tablero, o texto "Juegan blancas/negras", "White/Black to move", "mate en N" con el bando que juega). Por defecto "w".
   6. Resto de campos en diagramas: "- - 0 1" salvo que se indique otra cosa.
+  7. CAPTURAS DE MÓVIL / APPS: el tablero puede ocupar solo una parte de la imagen. Aísla primero el recuadro del tablero (ignora botones, textos y menús), cuenta sus 8x8 casillas y localiza cada pieza por su fila y columna exactas; no desplaces piezas de fila.
+  8. Haz SIEMPRE el borrador en el campo "analysis" ANTES de escribir el PGN: pieza por pieza con su casilla, luego el FEN. Después comprueba que cada jugada del ejercicio es legal desde ese FEN (p. ej. una torre en d1 puede ir a d8; una en c2 no puede ir a d7). Si alguna jugada mencionada es ilegal, vuelve a leer el tablero.
   Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama). En "notes" lista las piezas leídas por casilla para que el usuario pueda comprobarlas.
 - Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
 - Terminación: cada partida termina con su resultado (1-0, 0-1, 1/2-1/2 o *). Separa partidas con una línea en blanco.
@@ -76,8 +78,13 @@ export const convertToPgn = createServerFn({ method: "POST" })
           responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT",
-            properties: { pgn: { type: "STRING" }, notes: { type: "STRING" } },
-            required: ["pgn", "notes"],
+            properties: {
+              analysis: { type: "STRING", description: "Borrador previo: para cada diagrama, lista fila 8 a 1 cada casilla ocupada (p.ej. 'Fila 1: d1 torre blanca, g1 rey blanco'), turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas son legales desde ese FEN." },
+              pgn: { type: "STRING" },
+              notes: { type: "STRING" },
+            },
+            required: ["analysis", "pgn", "notes"],
+            propertyOrdering: ["analysis", "pgn", "notes"],
           },
         },
       });
