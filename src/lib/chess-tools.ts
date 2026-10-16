@@ -177,10 +177,12 @@ export function playLine(line: string, startFen: string): string[] {
   const c = new Chess(startFen);
   const fens: string[] = [];
   for (const raw of line.replace(/\d+\.(\.\.)?/g, " ").split(/\s+/).filter(Boolean)) {
-    const san = raw.replace(/[!?]+$/, "").replace(/^[RDTAC]/, (p) => ES[p]!).replace(/0/g, "O");
-    try { c.move(san); fens.push(c.fen()); } catch {
-      try { c.move(raw.replace(/[!?]+$/, "")); fens.push(c.fen()); } catch { break; }
+    const base = raw.replace(/[!?]+$/, "").replace(/0/g, "O");
+    let ok = false;
+    for (const san of [base, base.replace(/^[RDTAC]/, (p) => ES[p]!)]) {
+      try { c.move(san); fens.push(c.fen()); ok = true; break; } catch { /* try next */ }
     }
+    if (!ok) break;
   }
   return fens;
 }
