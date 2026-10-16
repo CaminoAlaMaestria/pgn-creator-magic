@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { validatePgn } from "./pgn-validate";
 
 type Input = {
   kind: "pdf" | "image" | "text";
@@ -24,7 +25,9 @@ Reglas:
   5. Turno: busca el indicador (círculo/triángulo blanco o negro junto al tablero, o texto "Juegan blancas/negras", "White/Black to move", "mate en N" con el bando que juega). Por defecto "w".
   6. Resto de campos en diagramas: "- - 0 1" salvo que se indique otra cosa.
   7. CAPTURAS DE MÓVIL / APPS: el tablero puede ocupar solo una parte de la imagen. Aísla primero el recuadro del tablero (ignora botones, textos y menús), cuenta sus 8x8 casillas y localiza cada pieza por su fila y columna exactas; no desplaces piezas de fila.
-  8. Haz SIEMPRE el borrador en el campo "analysis" ANTES de escribir el PGN: pieza por pieza con su casilla, luego el FEN. Después comprueba que cada jugada del ejercicio es legal desde ese FEN (p. ej. una torre en d1 puede ir a d8; una en c2 no puede ir a d7). Si alguna jugada mencionada es ilegal, vuelve a leer el tablero.
+  8. Haz SIEMPRE el borrador en el campo "analysis" ANTES de escribir el PGN: para cada fila escribe las 8 casillas a-h una a una (p. ej. "Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1"), luego el FEN. Después comprueba que cada jugada del ejercicio es legal desde ese FEN (p. ej. una torre en d1 puede ir a d8; una en c2 no puede ir a d7). Si alguna jugada mencionada es ilegal, vuelve a leer el tablero.
+  9. Alinea columnas verticalmente: una pieza situada justo encima/debajo de otra está en la MISMA columna. Rey enrocado corto con peones f, g, h delante: el rey suele estar en g8/g1 (en la misma columna que el peón g), no en f.
+  10. Si el ejercicio indica mate (#, "mate en N", botón "Td8#"), la posición del FEN debe dar realmente mate con esa jugada; si solo da jaque, has colocado mal alguna pieza (a menudo el rey): vuelve a leer.
   Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama). En "notes" lista las piezas leídas por casilla para que el usuario pueda comprobarlas.
 - Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
 - Terminación: cada partida termina con su resultado (1-0, 0-1, 1/2-1/2 o *). Separa partidas con una línea en blanco.
@@ -71,15 +74,16 @@ export const convertToPgn = createServerFn({ method: "POST" })
         if (!m) return { text: "" };
         return { inline_data: { mime_type: m[1], data: m[2] } };
       });
+      const callGemini = async (extra: { text: string }[]) => {
       const body = JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: "user", parts }],
+        contents: [{ role: "user", parts: [...parts, ...extra] }],
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT",
             properties: {
-              analysis: { type: "STRING", description: "Borrador previo: para cada diagrama, lista fila 8 a 1 cada casilla ocupada (p.ej. 'Fila 1: d1 torre blanca, g1 rey blanco'), turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas son legales desde ese FEN." },
+              analysis: { type: "STRING", description: "Borrador previo: para cada diagrama, lista fila 8 a 1 TODAS las casillas a-h (p.ej. 'Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1'), turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas (y los mates #) son correctos desde ese FEN." },
               pgn: { type: "STRING" },
               notes: { type: "STRING" },
             },
@@ -110,6 +114,31 @@ export const convertToPgn = createServerFn({ method: "POST" })
       const txt = (gj?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
       if (!txt.trim()) throw new Error("Gemini no devolvió respuesta. Prueba con otro archivo.");
       return JSON.parse(txt) as { pgn: string; notes: string };
+      };
+
+      // Verify the result with a real chess engine and ask Gemini to re-read on errors.
+      let result = await callGemini([]);
+      let problems = validatePgn(result.pgn);
+      for (let attempt = 0; attempt < 2 && problems.length; attempt++) {
+        let retry: { pgn: string; notes: string };
+        try {
+          retry = await callGemini([
+            {
+              text: `Tu respuesta anterior tenía errores comprobados por un motor de ajedrez:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a mirar la imagen casilla por casilla (columnas a-h de izquierda a derecha, contando las casillas desde el borde del tablero) y corrige el FEN y/o las jugadas. Devuelve el PGN completo corregido.`,
+            },
+          ]);
+        } catch {
+          break;
+        }
+        const p2 = validatePgn(retry.pgn);
+        if (p2.length <= problems.length) {
+          result = retry;
+          problems = p2;
+        }
+      }
+      if (problems.length)
+        result.notes = `${result.notes}\n\n⚠ Comprobación automática: ${problems.join(" ")}`.trim();
+      return { pgn: result.pgn, notes: result.notes };
     }
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
