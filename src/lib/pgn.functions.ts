@@ -27,6 +27,7 @@ Reglas:
   7. CAPTURAS DE MÓVIL / APPS: el tablero puede ocupar solo una parte de la imagen. Aísla primero el recuadro del tablero (ignora botones, textos y menús), cuenta sus 8x8 casillas y localiza cada pieza por su fila y columna exactas; no desplaces piezas de fila.
   8. Haz SIEMPRE el borrador en el campo "analysis" ANTES de escribir el PGN: para cada fila escribe las 8 casillas a-h una a una (p. ej. "Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1"), luego el FEN. Después comprueba que cada jugada del ejercicio es legal desde ese FEN (p. ej. una torre en d1 puede ir a d8; una en c2 no puede ir a d7). Si alguna jugada mencionada es ilegal, vuelve a leer el tablero.
   9. Alinea columnas verticalmente: una pieza situada justo encima/debajo de otra está en la MISMA columna. Rey enrocado corto con peones f, g, h delante: el rey suele estar en g8/g1 (en la misma columna que el peón g), no en f.
+  9b. VERIFICACIÓN CRUZADA POR COLUMNAS: después del escaneo por filas, en "analysis" recorre también cada columna de la a a la h, de la fila 8 a la 1 (p. ej. "Columna g: g8=k g7=p g6=. ... g2=P g1=K"). Cada pieza debe aparecer en la misma casilla en ambos escaneos; si filas y columnas no coinciden, vuelve a mirar el tablero y corrige antes de escribir el FEN.
   10. Si el ejercicio indica mate (#, "mate en N", botón "Td8#"), la posición del FEN debe dar realmente mate con esa jugada; si solo da jaque, has colocado mal alguna pieza (a menudo el rey): vuelve a leer.
   Si el diagrama es la posición inicial de un ejercicio o fragmento, crea una partida con [SetUp "1"] y [FEN "..."]. Si aparece en medio de una partida, añade el comentario { [#] } en ese punto (marcador estándar de diagrama). En "notes" lista las piezas leídas por casilla para que el usuario pueda comprobarlas.
 - Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
@@ -83,7 +84,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
           responseSchema: {
             type: "OBJECT",
             properties: {
-              analysis: { type: "STRING", description: "Borrador previo: para cada diagrama, lista fila 8 a 1 TODAS las casillas a-h (p.ej. 'Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1'), turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas (y los mates #) son correctos desde ese FEN." },
+              analysis: { type: "STRING", description: "Borrador previo: para cada diagrama, lista fila 8 a 1 TODAS las casillas a-h (p.ej. 'Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1'); después verifica columna a a h, de 8 a 1 (p.ej. 'Columna g: g8=k g7=p ... g1=K') y confirma que coincide con las filas; turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas (y los mates #) son correctos desde ese FEN." },
               pgn: { type: "STRING" },
               notes: { type: "STRING" },
             },
@@ -124,7 +125,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
         try {
           retry = await callGemini([
             {
-              text: `Tu respuesta anterior tenía errores comprobados por un motor de ajedrez:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a mirar la imagen casilla por casilla (columnas a-h de izquierda a derecha, contando las casillas desde el borde del tablero) y corrige el FEN y/o las jugadas. Devuelve el PGN completo corregido.`,
+              text: `Tu respuesta anterior tenía errores comprobados por un motor de ajedrez:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a mirar la imagen casilla por casilla: primero por filas (8 a 1, columnas a-h de izquierda a derecha) y después por columnas (a a h, filas 8 a 1), comprobando que ambos escaneos coinciden. Corrige el FEN y/o las jugadas. Devuelve el PGN completo corregido.`,
             },
           ]);
         } catch {
