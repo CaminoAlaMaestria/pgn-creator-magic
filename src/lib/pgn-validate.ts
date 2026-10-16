@@ -30,7 +30,7 @@ export function validatePgn(pgn: string): string[] {
     if (fen) {
       const v = validateFen(fen);
       if (!v.ok) problems.push(`Partida ${n}: FEN inválido "${fen}" (${v.error}).`);
-      const board = fen.split(" ")[0];
+      const board = fen.split(" ")[0] ?? "";
       const k = (board.match(/K/g) || []).length;
       const bk = (board.match(/k/g) || []).length;
       if (k !== 1 || bk !== 1) problems.push(`Partida ${n}: el FEN debe tener exactamente un rey de cada color.`);
