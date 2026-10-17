@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Reparar acceso a /leyendas y comprobar partida contra un rival
 - [x] Editor de tablero (piezas, turno, enroques, FEN, insertar en PGN)
 - [x] Motor Stockfish última versión, auto-actualizable
 - [x] Base de motores (perfiles: profundidad, multipv)

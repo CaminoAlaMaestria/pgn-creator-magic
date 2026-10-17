@@ -10,3 +10,4 @@
 <!-- LOVABLE:END -->
 
 - Keep PGN error highlighting in a mirrored textarea component, using parser-reported tokens and a game-level fallback, so editing preserves the original PGN text.
+- Keep the legends campaign at the dedicated `/leyendas` file route, reusing the shared rival data and chess rules; navigation must resolve to a playable page.
