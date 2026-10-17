@@ -116,7 +116,7 @@ export function pawnStructure(fen: string) {
   const files = (c: "w" | "b") => new Set(P[c].map((p) => p[0]));
   const wf = files("w"), bf = files("b");
   const isolated = (c: "w" | "b") => P[c].filter(([f]) => !files(c).has(f! - 1) && !files(c).has(f! + 1)).map(([f, r]) => "abcdefgh"[f!]! + r);
-  const doubled = (c: "w" | "b") => [...files(c)].filter((f) => P[c].filter((p) => p[0] === f).length > 1).map((f) => "abcdefgh"[f]!);
+  const doubled = (c: "w" | "b") => [...files(c)].filter((f) => P[c].filter((p) => p[0] === f).length > 1).map((f) => "abcdefgh"[f!]!);
   const passed = (c: "w" | "b") => P[c].filter(([f, r]) => !P[c === "w" ? "b" : "w"].some(([of, or]) => Math.abs(of! - f!) <= 1 && (c === "w" ? or! > r! : or! < r!))).map(([f, r]) => "abcdefgh"[f!]! + r);
   const names: { name: string; plan: string }[] = [];
   const iqp = (c: "w" | "b") => P[c].some(([f]) => f === 3) && !files(c).has(2) && !files(c).has(4) && !(c === "w" ? bf : wf).has(3);

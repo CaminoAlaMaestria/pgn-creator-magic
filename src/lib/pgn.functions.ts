@@ -11,7 +11,7 @@ type Input = {
 };
 
 const SYSTEM = `Eres un experto en ajedrez y en el formato PGN (Portable Game Notation, estándar de exportación).
-Tu tarea: convertir el contenido proporcionado (texto, libro, revista, captura de pantalla, diagramas) en PGN válido e importable en bases de datos (ChessBase, Lichess, SCID).
+Tu tarea: convertir el contenido proporcionado (texto, libro, revista, captura de pantalla, diagramas) en PGN válido e importable en bases de datos (cualquier programa o web de ajedrez).
 Reglas:
 - Detecta TODAS las partidas y fragmentos. Cada partida lleva los 7 tags obligatorios: Event, Site, Date (formato YYYY.MM.DD, usa ?? si se desconoce), Round, White, Black, Result. Añade ECO, Annotator, etc. si aparecen.
 - Movimientos en SAN inglés (K Q R B N, nunca R D T A C en español). Convierte notación descriptiva o figurina a SAN. Las jugadas deben ser legales.
