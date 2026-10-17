@@ -16,6 +16,10 @@ import { EnginePanel } from "@/components/EnginePanel";
 import { DatabasePanel } from "@/components/DatabasePanel";
 import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
 import { Pencil } from "lucide-react";
+import { OpeningTree } from "@/components/OpeningTree";
+import { BookReader } from "@/components/BookReader";
+import { TournamentTools } from "@/components/TournamentTools";
+import { loadDatabases } from "@/lib/pgn-databases";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
@@ -194,6 +198,11 @@ function Index() {
     a.click();
   }
 
+  const [blind, setBlind] = useState(false);
+  const [toolTab, setToolTab] = useState<"tree" | "book" | "tour">("tree");
+  const [dbPgn, setDbPgn] = useState("");
+  useEffect(() => { setDbPgn(loadDatabases().map((d) => d.pgn).join("\n\n")); }, [pgn, toolTab]);
+  const allPgn = [dbPgn, pgn].filter((x) => x.trim()).join("\n\n");
   const fen = varFen ?? game?.fens[Math.min(ply, game.fens.length - 1)] ?? new Chess().fen();
 
   return (
@@ -322,7 +331,7 @@ function Index() {
               }}
             />
           ) : (<>
-          <div className="mx-auto max-w-[520px]"><ChessBoard fen={fen} flipped={flipped} style={boardStyle} arrow={best} /></div>
+          <div className="mx-auto max-w-[520px]"><ChessBoard fen={blind ? "8/8/8/8/8/8/8/8 w - - 0 1" : fen} flipped={flipped} style={boardStyle} arrow={best} /></div>
 
           <div className="flex justify-center gap-2">
             <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly(0); }}><ChevronsLeft className="h-4 w-4" /></Button>
@@ -366,6 +375,16 @@ function Index() {
           <p className="break-all text-center font-mono text-xs text-muted-foreground">{fen}</p>
           <EnginePanel fen={fen} onBest={setBest} />
           </>)}
+          <div className="space-y-3 rounded-lg border border-border bg-card p-3">
+            <div className="flex gap-1">
+              {([["tree", "Árbol"], ["book", "Libros"], ["tour", "Torneo"]] as const).map(([k, l]) => (
+                <Button key={k} size="sm" variant={toolTab === k ? "default" : "outline"} onClick={() => setToolTab(k)}>{l}</Button>
+              ))}
+            </div>
+            {toolTab === "tree" && <OpeningTree fen={fen} allPgn={allPgn} gamePgn={texts[gi] ?? ""} onFen={setVarFen} />}
+            {toolTab === "book" && <BookReader fen={fen} gamePgn={texts[gi] ?? ""} onFen={setVarFen} />}
+            {toolTab === "tour" && <TournamentTools fen={fen} gamePgn={texts[gi] ?? ""} allPgn={allPgn} onFen={setVarFen} onBlind={setBlind} />}
+          </div>
           <DatabasePanel pgn={pgn} onOpen={(p, name) => { setPgn(p); setNotes(""); setFileName(name); setGi(0); }} />
         </section>
       </main>
