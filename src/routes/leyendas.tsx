@@ -1,11 +1,25 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { ArrowLeft, Download, Lock, RefreshCw, Swords } from "lucide-react";
+import { ArrowLeft, Download, Lock, RefreshCw, Swords, Volume2, VolumeX, Medal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChessBoard } from "@/components/ChessBoard";
 import { createEngine } from "@/lib/engine";
 import { LEGENDS, ERAS, applyResult, engineSettings, loadProgress, saveProgress, type Legend, type Progress } from "@/lib/legends";
+import { BIOS } from "@/lib/legend-bios";
+import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
+
+function speak(text: string) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return;
+  const s = window.speechSynthesis;
+  s.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "es-ES";
+  const voice = s.getVoices().find((v) => v.lang.startsWith("es"));
+  if (voice) u.voice = voice;
+  s.speak(u);
+}
+function stopSpeaking() { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }
 
 export const Route = createFileRoute("/leyendas")({
   head: () => ({ meta: [
@@ -28,10 +42,13 @@ function LegendsPage() {
   const [engineError, setEngineError] = useState("");
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState("");
+  const [medal, setMedal] = useState<Legend | null>(null);
+  const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
   const recorded = useRef(false);
   const fen = game.fen();
 
-  useEffect(() => { setProgress(loadProgress()); }, []);
+  useEffect(() => { setProgress(loadProgress()); setBoardStyle(loadBoardStyle()); return stopSpeaking; }, []);
+  function updateStyle(s: BoardStyle) { setBoardStyle(s); saveBoardStyle(s); }
 
   function start(next: Legend) {
     if (next.n > progress.unlocked) return;
@@ -39,7 +56,8 @@ function LegendsPage() {
     const fresh = new Chess();
     fresh.header("Event", "Duelo de leyendas", "White", "Jugador", "Black", next.name, "Result", "*");
     recorded.current = false;
-    setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError("");
+    setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null);
+    speak(`${next.name}: ${next.quote}`);
   }
 
   function finish(next: Chess) {
@@ -51,6 +69,7 @@ function LegendsPage() {
     saveProgress(updated); setProgress(updated);
     next.header("Result", won ? "1-0" : lost ? "0-1" : "1/2-1/2");
     setResult(won ? "¡Victoria!" : lost ? "Derrota" : "Tablas");
+    if (won) { setMedal(rival); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`); }
   }
 
   function play(square: string) {
@@ -133,11 +152,35 @@ function LegendsPage() {
     </header>
     <main className="mx-auto max-w-7xl px-6 py-8">
       {rival && <section className="mb-8 grid gap-6 lg:grid-cols-[minmax(0,520px)_1fr]">
-        <div><ChessBoard fen={fen} onSquare={play} arrow={selected ? selected + selected : undefined} /></div>
+        <div className="space-y-2">
+          <div className="flex flex-wrap justify-end gap-2 text-sm">
+            <select aria-label="Tablero" value={boardStyle.theme} onChange={(e) => updateStyle({ ...boardStyle, theme: e.target.value })} className="rounded border border-input bg-background px-2 py-1">
+              {BOARD_THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <select aria-label="Piezas" value={boardStyle.pieces} onChange={(e) => updateStyle({ ...boardStyle, pieces: e.target.value })} className="rounded border border-input bg-background px-2 py-1">
+              {PIECE_SETS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+          <ChessBoard fen={fen} style={boardStyle} onSquare={play} arrow={selected ? selected + selected : undefined} />
+        </div>
         <div className="min-w-0 space-y-4">
           <h2 className="font-display text-3xl">{rival.emoji} {rival.name}</h2>
           <p className="text-sm text-muted-foreground">Nivel {rival.n} · {rival.elo} Elo orientativo · {rival.style}</p>
-          <blockquote className="border-l-2 border-primary pl-4 text-lg">«{rival.quote}»</blockquote>
+          <div className="flex items-start gap-2">
+            <blockquote className="flex-1 border-l-2 border-primary pl-4 text-lg">«{rival.quote}»</blockquote>
+            <Button size="icon" variant="outline" aria-label="Escuchar frase" onClick={() => speak(`${rival.name}: ${rival.quote}`)}><Volume2 /></Button>
+            <Button size="icon" variant="outline" aria-label="Silenciar" onClick={stopSpeaking}><VolumeX /></Button>
+          </div>
+          {medal && <div role="dialog" aria-label="Medalla de logro" className="space-y-3 rounded-lg border-2 border-primary bg-card p-4 text-center shadow-lg">
+            <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full border-4 border-primary bg-primary/15 text-5xl">{medal.emoji}</div>
+            <p className="flex items-center justify-center gap-2 font-display text-xl"><Medal className="text-primary" />Medalla: {medal.name}</p>
+            <p className="text-xs text-muted-foreground">Era {medal.era} · {ERAS[medal.era - 1]} · Nivel {medal.n}</p>
+            <p className="text-sm">{BIOS[medal.n - 1]}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={() => speak(BIOS[medal.n - 1] ?? "")}><Volume2 />Volver a escuchar</Button>
+              {LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />Siguiente rival</Button>}
+            </div>
+          </div>}
           <p role="status" className="font-semibold">{result || (thinking ? `${rival.name} está pensando…` : game.turn() === "w" ? (game.isCheck() ? "Estás en jaque · Tu turno" : "Tu turno · Blancas") : "Turno de las negras")}</p>
           {engineError && <div role="alert" className="space-y-2 text-destructive"><p>{engineError}</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}><RefreshCw />Reintentar jugada</Button></div>}
           <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => start(rival)}><RefreshCw />Nueva partida</Button><Button variant="outline" disabled={!game.history().length} onClick={download}><Download />Descargar PGN</Button></div>
