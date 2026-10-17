@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { useServerFn } from "@tanstack/react-start";
@@ -218,6 +218,7 @@ function Index() {
               <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
             </div>
           </div>
+          <Link to="/leyendas" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
           {pgn && (
             <div className="flex gap-2">
               <Button
