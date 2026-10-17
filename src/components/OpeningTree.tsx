@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import { GitBranch, Sparkles } from "lucide-react";
 import { buildTree, findNovelty, parseGames, treeMoves, type TreeMove } from "@/lib/chess-tools";
+import { MASTER_LINES_PGN } from "@/lib/master-lines";
 
 type Source = "local" | "masters";
 
@@ -23,6 +24,7 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
   const [err, setErr] = useState("");
   const tree = useMemo(() => buildTree(parseGames(allPgn)), [allPgn]);
   const local = useMemo(() => treeMoves(tree, fen), [tree, fen]);
+  const offlineTree = useMemo(() => buildTree(parseGames(MASTER_LINES_PGN)), []);
 
   const novelty = useMemo(() => {
     const g = parseGames(gamePgn)[0];
@@ -43,9 +45,9 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
         setOpening(d.opening ? `${d.opening.eco} · ${d.opening.name}` : "");
         setMasters(d.moves.map((m) => ({ san: m.san, games: m.white + m.draws + m.black, white: m.white, draw: m.draws, black: m.black, elo: m.averageRating, eloN: 1 })));
       })
-      .catch(() => !dead && setErr("La base magistral en línea no responde ahora. Usa el árbol de tus bases."));
+      .catch(() => { if (!dead) { setOpening(""); setMasters(treeMoves(offlineTree, fen)); setErr("Sin conexión con la base magistral: mostrando la teoría principal integrada."); } });
     return () => { dead = true; };
-  }, [src, fen]);
+  }, [src, fen, offlineTree]);
 
   const moves = src === "local" ? local : masters ?? [];
   function play(san: string) {
