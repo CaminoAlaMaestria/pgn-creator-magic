@@ -3,10 +3,11 @@ import { Chess } from "chess.js";
 import { BookOpen, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { parseGames, playLine, tokenizeBook } from "@/lib/chess-tools";
+import { PdfViewer } from "@/components/PdfViewer";
 
 export function BookReader({ fen, gamePgn, onFen }: { fen: string; gamePgn: string; onFen: (fen: string) => void }) {
   const [text, setText] = useState("");
-  const [pdf, setPdf] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<File | null>(null);
   const [lineFens, setLineFens] = useState<string[]>([]);
   const [step, setStep] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -18,7 +19,8 @@ export function BookReader({ fen, gamePgn, onFen }: { fen: string; gamePgn: stri
   const [guess, setGuess] = useState("");
 
   async function load(f: File) {
-    if (f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")) { setPdf(URL.createObjectURL(f)); return; }
+    if (f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")) { setPdf(f); return; }
+    setPdf(null);
     if (f.name.toLowerCase().endsWith(".docx")) {
       const mammoth = await import("mammoth/mammoth.browser");
       setText((await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() })).value);
@@ -53,8 +55,8 @@ export function BookReader({ fen, gamePgn, onFen }: { fen: string; gamePgn: stri
         <input ref={input} type="file" hidden accept=".pdf,.txt,.pgn,.md,.docx" onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f); e.target.value = ""; }} />
       </div>
       <p className="text-xs text-muted-foreground">Pulsa una jugada o un FEN del texto para verlo en el tablero con el motor. También admite notación española (C, A, T, D, R).</p>
-      {pdf && <iframe title="Libro PDF" src={pdf} className="h-96 w-full rounded border border-border" />}
-      {pdf && <p className="text-xs text-muted-foreground">Para PDF: copia el pasaje y pégalo abajo para que las jugadas sean clicables.</p>}
+      {pdf && <PdfViewer file={pdf} onText={setText} />}
+      {pdf && <p className="text-xs text-muted-foreground">El texto de la página abierta aparece abajo con las jugadas clicables.</p>}
       <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Pega aquí el texto del libro…" className="h-24 w-full rounded border border-input bg-background p-2 text-sm" />
       {text && (
         <div className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-border bg-card p-3 text-sm leading-7">
