@@ -1,11 +1,25 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { ArrowLeft, Download, Lock, RefreshCw, Swords } from "lucide-react";
+import { ArrowLeft, Download, Lock, RefreshCw, Swords, Volume2, VolumeX, Medal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChessBoard } from "@/components/ChessBoard";
 import { createEngine } from "@/lib/engine";
 import { LEGENDS, ERAS, applyResult, engineSettings, loadProgress, saveProgress, type Legend, type Progress } from "@/lib/legends";
+import { BIOS } from "@/lib/legend-bios";
+import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
+
+function speak(text: string) {
+  if (typeof window === "undefined" || !window.speechSynthesis) return;
+  const s = window.speechSynthesis;
+  s.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "es-ES";
+  const voice = s.getVoices().find((v) => v.lang.startsWith("es"));
+  if (voice) u.voice = voice;
+  s.speak(u);
+}
+function stopSpeaking() { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }
 
 export const Route = createFileRoute("/leyendas")({
   head: () => ({ meta: [
