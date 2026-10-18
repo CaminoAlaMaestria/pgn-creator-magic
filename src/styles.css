@@ -60,6 +60,10 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-board-light: var(--board-light);
+  --color-shelf: var(--shelf);
+  --color-shelf-dark: var(--shelf-dark);
+  --color-shelf-edge: var(--shelf-edge);
+  --color-shelf-tab: var(--shelf-tab);
   --color-board-dark: var(--board-dark);
   --color-board-frame: var(--board-frame);
   --color-piece-white: var(--piece-white);
@@ -90,6 +94,10 @@
   --input: oklch(0.86 0.03 75);
   --ring: oklch(0.42 0.09 40);
   --board-light: oklch(0.9 0.05 80);
+  --shelf: oklch(0.55 0.08 55);
+  --shelf-dark: oklch(0.42 0.07 50);
+  --shelf-edge: oklch(0.72 0.08 65);
+  --shelf-tab: oklch(0.92 0.05 90);
   --board-dark: oklch(0.6 0.08 55);
   --board-frame: oklch(0.32 0.05 45);
   --piece-white: oklch(0.99 0 0);
@@ -98,6 +106,10 @@
 }
 
 .dark {
+  --shelf: oklch(0.38 0.06 50);
+  --shelf-dark: oklch(0.28 0.05 45);
+  --shelf-edge: oklch(0.5 0.07 60);
+  --shelf-tab: oklch(0.3 0.03 60);
   --background: oklch(0.129 0.042 264.695);
   --foreground: oklch(0.984 0.003 247.858);
   --card: oklch(0.208 0.042 265.755);

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 
 type Doc = { numPages: number; getPage: (n: number) => Promise<any> };
 
-export function PdfViewer({ file, onText }: { file: File; onText: (t: string) => void }) {
+export function PdfViewer({ file, onText, initialPage = 1, onPage, onCover, canvasRef }: { file: Blob; onText: (t: string) => void; initialPage?: number; onPage?: (page: number, total: number) => void; onCover?: (dataUrl: string) => void; canvasRef?: { current: HTMLCanvasElement | null } }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<Doc | null>(null);
@@ -19,11 +19,11 @@ export function PdfViewer({ file, onText }: { file: File; onText: (t: string) =>
         const worker = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
         pdfjs.GlobalWorkerOptions.workerSrc = worker;
         const d = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-        if (!dead) { setDoc(d); setPage(1); }
+        if (!dead) { setDoc(d); setPage(Math.min(Math.max(1, initialPage), d.numPages)); }
       } catch { if (!dead) setErr("No se pudo abrir el PDF."); }
     })();
     return () => { dead = true; };
-  }, [file]);
+  }, [file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!doc || !canvas.current) return;
@@ -38,11 +38,15 @@ export function PdfViewer({ file, onText }: { file: File; onText: (t: string) =>
       c.width = vp.width; c.height = vp.height;
       c.style.width = `${vp.width / dpr}px`;
       task = p.render({ canvasContext: c.getContext("2d")!, viewport: vp });
+      await (task as unknown as { promise: Promise<void> }).promise;
+      if (canvasRef) canvasRef.current = c;
+      onPage?.(page, doc.numPages);
+      if (page === 1 && onCover) onCover(c.toDataURL("image/jpeg", 0.6));
       const tc = await p.getTextContent();
       onText(tc.items.map((i: { str?: string; hasEOL?: boolean }) => (i.str ?? "") + (i.hasEOL ? "\n" : " ")).join(""));
     })().catch(() => {});
     return () => task?.cancel();
-  }, [doc, page, zoom, onText]);
+  }, [doc, page, zoom, onText]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err) return <p className="text-sm text-destructive">{err}</p>;
   return (

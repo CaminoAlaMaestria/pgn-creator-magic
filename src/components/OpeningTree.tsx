@@ -45,7 +45,7 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
         setOpening(d.opening ? `${d.opening.eco} · ${d.opening.name}` : "");
         setMasters(d.moves.map((m) => ({ san: m.san, games: m.white + m.draws + m.black, white: m.white, draw: m.draws, black: m.black, elo: m.averageRating, eloN: 1 })));
       })
-      .catch(() => { if (!dead) { setOpening(""); setMasters(treeMoves(offlineTree, fen)); setErr("Sin conexión con la base magistral: mostrando la teoría principal integrada."); } });
+      .catch(() => { if (!dead) { setOpening(""); setMasters(treeMoves(offlineTree, fen)); setErr("Teoría magistral integrada (el servicio en línea de partidas de maestros ya solo admite usuarios registrados). Las cifras indican cuántas líneas principales siguen cada jugada."); } });
     return () => { dead = true; };
   }, [src, fen, offlineTree]);
 
@@ -61,7 +61,7 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
         <span className="font-display text-lg">Árbol de aperturas</span>
         <select value={src} onChange={(e) => setSrc(e.target.value as Source)} className="ml-auto rounded border border-input bg-background px-2 py-1 text-sm">
           <option value="local">Mis bases + PGN actual</option>
-          <option value="masters">Base magistral (en línea)</option>
+          <option value="masters">Base magistral</option>
         </select>
       </div>
       {opening && src === "masters" && <p className="text-sm font-medium">{opening}</p>}

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { Cpu, Plus, Trash2 } from "lucide-react";
+import { Copy, Cpu, ListPlus, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { analysisText, type AnalysisLine } from "@/lib/engine-pgn";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { createEngine, loadProfiles, parseInfo, saveProfiles, type EngineLine, type EngineProfile } from "@/lib/engine";
@@ -15,16 +17,21 @@ function pvToSan(fen: string, pv: string[]) {
   return out;
 }
 
-export function EnginePanel({ fen, onBest }: { fen: string; onBest: (uci: string | undefined) => void }) {
+export function EnginePanel({ fen, onBest, onInsert }: { fen: string; onBest: (uci: string | undefined) => void; onInsert?: (lines: AnalysisLine[]) => void }) {
   const [on, setOn] = useState(false);
   const [profiles, setProfiles] = useState<EngineProfile[]>([]);
   const [pid, setPid] = useState("sf-default");
   const [version, setVersion] = useState("");
   const [lines, setLines] = useState<EngineLine[]>([]);
   const [status, setStatus] = useState("");
+  const [picked, setPicked] = useState<number[]>([1]);
   const eng = useRef<Worker | null>(null);
   const fenRef = useRef(fen);
   const profile = profiles.find((p) => p.id === pid) ?? profiles[0];
+  function chosen(): AnalysisLine[] {
+    const sel = lines.filter((l) => picked.includes(l.multipv));
+    return (sel.length ? sel : lines.slice(0, 1)).map((l) => ({ score: l.score, sans: pvToSan(fen, l.pv) }));
+  }
 
   useEffect(() => { setProfiles(loadProfiles()); }, []);
 
@@ -73,11 +80,22 @@ export function EnginePanel({ fen, onBest }: { fen: string; onBest: (uci: string
         <>
           <div className="h-3 w-full overflow-hidden rounded bg-foreground"><div className="h-full bg-background transition-all" style={{ width: `${pct}%` }} /></div>
           {lines.map((l) => (
-            <p key={l.multipv} className="font-mono text-sm">
-              <strong className="mr-2">{l.score}</strong>
-              <span className="text-muted-foreground">prof. {l.depth} · </span>{pvToSan(fen, l.pv).join(" ")}
-            </p>
+            <label key={l.multipv} className="flex items-start gap-2 font-mono text-sm">
+              <input type="checkbox" className="mt-1" checked={picked.includes(l.multipv)} onChange={(e) => setPicked((p) => e.target.checked ? [...p, l.multipv] : p.filter((x) => x !== l.multipv))} aria-label={`Elegir línea ${l.multipv}`} />
+              <span>
+                <strong className="mr-2">{l.score}</strong>
+                <span className="text-muted-foreground">prof. {l.depth} · </span>{pvToSan(fen, l.pv).join(" ")}
+                {l.multipv === 1 && <span className="ml-1 rounded bg-primary/15 px-1 text-[10px]">mejor</span>}
+              </span>
+            </label>
           ))}
+          {lines.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" className="gap-1" onClick={() => { navigator.clipboard.writeText(analysisText(fen, chosen())); toast.success("Análisis copiado"); }}><Copy className="h-3 w-3" />Copiar análisis</Button>
+              {onInsert && <Button size="sm" className="gap-1" onClick={() => onInsert(chosen())}><ListPlus className="h-3 w-3" />Insertar en PGN</Button>}
+              <span className="self-center text-xs text-muted-foreground">Marca las líneas que quieras (la mejor va siempre marcada al empezar). Sube «Líneas» en la base de motores para ver más.</span>
+            </div>
+          )}
         </>
       )}
       {profile && (

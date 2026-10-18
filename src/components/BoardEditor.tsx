@@ -19,7 +19,7 @@ function gridToPlacement(g: string[][]) {
   }).join("/");
 }
 
-export function BoardEditor({ initialFen, style, onInsert }: { initialFen: string; style: BoardStyle; onInsert: (fen: string) => void }) {
+export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLabel = "Aplicar al tablero" }: { initialFen: string; style: BoardStyle; onInsert: (fen: string) => void; onInsertNew?: (fen: string) => void; insertLabel?: string }) {
   const [grid, setGrid] = useState(() => fenToGrid(initialFen));
   const [tool, setTool] = useState("wp");
   const [turn, setTurn] = useState<"w" | "b">((initialFen.split(" ")[1] as "w" | "b") ?? "w");
@@ -69,7 +69,8 @@ export function BoardEditor({ initialFen, style, onInsert }: { initialFen: strin
         <Button variant="outline" size="sm" onClick={() => { setGrid(fenToGrid("8/8/8/8/8/8/8/8")); setCastle({ K: false, Q: false, k: false, q: false }); }}>Vaciar</Button>
         <Button variant="outline" size="sm" onClick={() => setFlipped((f) => !f)}>Girar</Button>
         <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(fen); }}>Copiar FEN</Button>
-        <Button size="sm" disabled={!!valid} onClick={() => onInsert(fen)}>Insertar en PGN</Button>
+        <Button size="sm" disabled={!!valid} onClick={() => onInsert(fen)}>{insertLabel}</Button>
+        {onInsertNew && <Button size="sm" variant="outline" disabled={!!valid} onClick={() => onInsertNew(fen)}>Como partida nueva</Button>}
       </div>
       <p className="break-all text-center font-mono text-xs text-muted-foreground">{fen}</p>
       {valid && <p className="text-center text-xs text-destructive">Posición no válida: {valid}</p>}

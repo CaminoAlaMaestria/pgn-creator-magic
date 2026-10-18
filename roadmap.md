@@ -6,7 +6,12 @@
 - [x] Temas de tablero y estilos de piezas
 - [x] Bases de partidas PGN (guardar, abrir, exportar)
 - [x] Conversión con clave propia de Google Gemini
-- [x] Árbol de aperturas (bases propias + base magistral en línea) y detector de novedades
+- [x] Árbol de aperturas (bases propias + base magistral) y detector de novedades
 - [x] Lector de libros interactivo con reproductor y modo «¿Qué jugarías tú?»
 - [x] Preparación de torneo: mis errores, rival, chuleta, reloj, estructura, presión, a ciegas, Elo FIDE
 - [x] Sin mención a ChessBase en la app
+- [x] Biografías de leyendas para niños de 6–8 años
+- [x] Copiar/insertar análisis del motor en el PGN (mejor línea + varias líneas)
+- [x] Editar tablero sustituye la posición actual
+- [x] Base magistral sin depender del servicio en línea
+- [x] Biblioteca de libros en /libros con estantería, detección de tableros y tablero completo (estilos, editor, motor)
