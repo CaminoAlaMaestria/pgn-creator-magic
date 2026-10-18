@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LeyendasRouteImport } from './routes/leyendas'
+import { Route as LibrosRouteImport } from './routes/libros'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +23,40 @@ const LeyendasRoute = LeyendasRouteImport.update({
   path: '/leyendas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LibrosRoute = LibrosRouteImport.update({
+  id: '/libros',
+  path: '/libros',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/leyendas': typeof LeyendasRoute
+  '/libros': typeof LibrosRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/leyendas': typeof LeyendasRoute
+  '/libros': typeof LibrosRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/leyendas': typeof LeyendasRoute
+  '/libros': typeof LibrosRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/leyendas'
+  fullPaths: '/' | '/leyendas' | '/libros'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/leyendas'
-  id: '__root__' | '/' | '/leyendas'
+  to: '/' | '/leyendas' | '/libros'
+  id: '__root__' | '/' | '/leyendas' | '/libros'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LeyendasRoute: typeof LeyendasRoute
+  LibrosRoute: typeof LibrosRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +75,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeyendasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/libros': {
+      id: '/libros'
+      path: '/libros'
+      fullPath: '/libros'
+      preLoaderRoute: typeof LibrosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LeyendasRoute: LeyendasRoute,
+  LibrosRoute: LibrosRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
