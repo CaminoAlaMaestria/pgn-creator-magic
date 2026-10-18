@@ -78,7 +78,7 @@ function LegendsPage() {
     fresh.header("Event", "Duelo de leyendas", "White", "Jugador", "Black", next.name, "Result", "*");
     recorded.current = false;
     setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null);
-    speak(`${next.name}: ${next.quote}`);
+    speak(`${next.name}: ${next.quote}`, FEMALE_LEGENDS.includes(next.name));
   }
 
   function finish(next: Chess) {
@@ -90,7 +90,7 @@ function LegendsPage() {
     saveProgress(updated); setProgress(updated);
     next.header("Result", won ? "1-0" : lost ? "0-1" : "1/2-1/2");
     setResult(won ? "¡Victoria!" : lost ? "Derrota" : "Tablas");
-    if (won) { setMedal(rival); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`); }
+    if (won) { setMedal(rival); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`, FEMALE_LEGENDS.includes(rival.name)); }
   }
 
   function play(square: string) {
@@ -99,7 +99,7 @@ function LegendsPage() {
       const next = new Chess(); next.loadPgn(game.pgn());
       try {
         next.move({ from: selected, to: square, promotion: "q" });
-        finish(next); setGame(next); setSelected(null); return;
+        playTick(); finish(next); setGame(next); setSelected(null); return;
       } catch { /* Selecting another piece is allowed. */ }
     }
     setSelected(game.board().flat().some((p) => p?.square === square && p.color === "w") ? square : null);
@@ -119,7 +119,7 @@ function LegendsPage() {
       try {
         if (/^[a-h][1-8][a-h][1-8]/.test(move)) next.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] ?? "q" });
         else next.move(move);
-        finish(next); setGame(next); setThinking(false);
+        playTick(); finish(next); setGame(next); setThinking(false);
       } catch { setEngineError("El motor devolvió una jugada no válida. Inténtalo de nuevo."); setThinking(false); }
       if (timer) clearTimeout(timer);
       worker?.terminate();
