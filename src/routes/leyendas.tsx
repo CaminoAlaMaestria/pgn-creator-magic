@@ -9,17 +9,38 @@ import { LEGENDS, ERAS, applyResult, engineSettings, loadProgress, saveProgress,
 import { BIOS } from "@/lib/legend-bios";
 import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
 
-function speak(text: string) {
+const FEMALE_LEGENDS = ["Marie Curie", "Judit Polgár"];
+const FEMALE_RE = /female|mujer|m[oó]nica|paulina|luc[ií]a|elena|laura|carmen|helena|marisol|sabina|isabela|conchita|penélope|esperanza|google español/i;
+const MALE_RE = /male|hombre|jorge|pablo|diego|manuel|carlos|juan|enrique|miguel|álvaro|alvaro|antonio|raul|raúl/i;
+
+function speak(text: string, female = false) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   const s = window.speechSynthesis;
   s.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "es-ES";
-  const voice = s.getVoices().find((v) => v.lang.startsWith("es"));
-  if (voice) u.voice = voice;
+  const es = s.getVoices().filter((v) => v.lang.toLowerCase().startsWith("es"));
+  const voice = female
+    ? es.find((v) => FEMALE_RE.test(v.name) && !/\bmale\b/i.test(v.name))
+    : es.find((v) => MALE_RE.test(v.name) && !/female/i.test(v.name));
+  u.voice = voice ?? es[0] ?? null;
+  u.pitch = female ? 1.25 : 0.8;
   s.speak(u);
 }
 function stopSpeaking() { if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }
+
+let audioCtx: AudioContext | null = null;
+function playTick() {
+  if (typeof window === "undefined") return;
+  try {
+    audioCtx ??= new AudioContext();
+    const ctx = audioCtx; const t = ctx.currentTime;
+    const o = ctx.createOscillator(); const g = ctx.createGain();
+    o.type = "triangle"; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(400, t + 0.05);
+    g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.08);
+  } catch { /* audio unavailable */ }
+}
 
 export const Route = createFileRoute("/leyendas")({
   head: () => ({ meta: [
@@ -57,7 +78,7 @@ function LegendsPage() {
     fresh.header("Event", "Duelo de leyendas", "White", "Jugador", "Black", next.name, "Result", "*");
     recorded.current = false;
     setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null);
-    speak(`${next.name}: ${next.quote}`);
+    speak(`${next.name}: ${next.quote}`, FEMALE_LEGENDS.includes(next.name));
   }
 
   function finish(next: Chess) {
@@ -69,7 +90,7 @@ function LegendsPage() {
     saveProgress(updated); setProgress(updated);
     next.header("Result", won ? "1-0" : lost ? "0-1" : "1/2-1/2");
     setResult(won ? "¡Victoria!" : lost ? "Derrota" : "Tablas");
-    if (won) { setMedal(rival); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`); }
+    if (won) { setMedal(rival); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`, FEMALE_LEGENDS.includes(rival.name)); }
   }
 
   function play(square: string) {
@@ -78,7 +99,7 @@ function LegendsPage() {
       const next = new Chess(); next.loadPgn(game.pgn());
       try {
         next.move({ from: selected, to: square, promotion: "q" });
-        finish(next); setGame(next); setSelected(null); return;
+        playTick(); finish(next); setGame(next); setSelected(null); return;
       } catch { /* Selecting another piece is allowed. */ }
     }
     setSelected(game.board().flat().some((p) => p?.square === square && p.color === "w") ? square : null);
@@ -98,7 +119,7 @@ function LegendsPage() {
       try {
         if (/^[a-h][1-8][a-h][1-8]/.test(move)) next.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] ?? "q" });
         else next.move(move);
-        finish(next); setGame(next); setThinking(false);
+        playTick(); finish(next); setGame(next); setThinking(false);
       } catch { setEngineError("El motor devolvió una jugada no válida. Inténtalo de nuevo."); setThinking(false); }
       if (timer) clearTimeout(timer);
       worker?.terminate();
@@ -168,7 +189,7 @@ function LegendsPage() {
           <p className="text-sm text-muted-foreground">Nivel {rival.n} · {rival.elo} Elo orientativo · {rival.style}</p>
           <div className="flex items-start gap-2">
             <blockquote className="flex-1 border-l-2 border-primary pl-4 text-lg">«{rival.quote}»</blockquote>
-            <Button size="icon" variant="outline" aria-label="Escuchar frase" onClick={() => speak(`${rival.name}: ${rival.quote}`)}><Volume2 /></Button>
+            <Button size="icon" variant="outline" aria-label="Escuchar frase" onClick={() => speak(`${rival.name}: ${rival.quote}`, FEMALE_LEGENDS.includes(rival.name))}><Volume2 /></Button>
             <Button size="icon" variant="outline" aria-label="Silenciar" onClick={stopSpeaking}><VolumeX /></Button>
           </div>
           {medal && <div role="dialog" aria-label="Medalla de logro" className="space-y-3 rounded-lg border-2 border-primary bg-card p-4 text-center shadow-lg">
@@ -177,7 +198,7 @@ function LegendsPage() {
             <p className="text-xs text-muted-foreground">Era {medal.era} · {ERAS[medal.era - 1]} · Nivel {medal.n}</p>
             <p className="text-sm">{BIOS[medal.n - 1]}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" onClick={() => speak(BIOS[medal.n - 1] ?? "")}><Volume2 />Volver a escuchar</Button>
+              <Button variant="outline" onClick={() => speak(BIOS[medal.n - 1] ?? "", FEMALE_LEGENDS.includes(medal.name))}><Volume2 />Volver a escuchar</Button>
               {LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />Siguiente rival</Button>}
             </div>
           </div>}
