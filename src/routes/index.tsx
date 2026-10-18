@@ -17,7 +17,7 @@ import { DatabasePanel } from "@/components/DatabasePanel";
 import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
 import { Pencil } from "lucide-react";
 import { OpeningTree } from "@/components/OpeningTree";
-import { BookReader } from "@/components/BookReader";
+import { insertAnalysis, type AnalysisLine } from "@/lib/engine-pgn";
 import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
 
@@ -199,11 +199,35 @@ function Index() {
   }
 
   const [blind, setBlind] = useState(false);
-  const [toolTab, setToolTab] = useState<"tree" | "book" | "tour">("tree");
+  const [toolTab, setToolTab] = useState<"tree" | "tour">("tree");
   const [dbPgn, setDbPgn] = useState("");
   useEffect(() => { setDbPgn(loadDatabases().map((d) => d.pgn).join("\n\n")); }, [pgn, toolTab]);
   const allPgn = [dbPgn, pgn].filter((x) => x.trim()).join("\n\n");
   const fen = varFen ?? game?.fens[Math.min(ply, game.fens.length - 1)] ?? new Chess().fen();
+
+  function positionGame(f: string, h: Record<string, string | undefined> = {}) {
+    const tag = (k: string, d = "?") => `[${k} "${h[k] ?? d}"]`;
+    return `${tag("Event", "Posición")}\n${tag("Site")}\n${tag("Date", "????.??.??")}\n${tag("Round")}\n${tag("White")}\n${tag("Black")}\n[Result "*"]\n[SetUp "1"]\n[FEN "${f}"]\n\n*`;
+  }
+  function replaceBoard(f: string) {
+    const cur = texts[gi];
+    const g = positionGame(f, game?.headers ?? {});
+    if (cur && pgn.includes(cur)) setPgn(pgn.replace(cur, g));
+    else setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + g);
+    setEditing(false);
+    toast.success("Tablero sustituido");
+  }
+  function addAnalysis(lines: AnalysisLine[]) {
+    const cur = texts[gi];
+    if (!cur || !game || game.error) {
+      setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + insertAnalysis(positionGame(fen), 0, fen, lines));
+      setGi(games.length);
+    } else if (varFen) {
+      toast.error("Vuelve a la línea principal para insertar el análisis.");
+      return;
+    } else setPgn(pgn.replace(cur, insertAnalysis(cur, Math.min(ply, game.fens.length - 1), fen, lines)));
+    toast.success(lines.length > 1 ? `${lines.length} líneas añadidas al PGN` : "Mejor línea añadida al PGN");
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -218,7 +242,10 @@ function Index() {
               <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
             </div>
           </div>
-          <Link to="/leyendas" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/leyendas" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
+            <Link to="/libros" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">📚 Biblioteca</Link>
+          </div>
           {pgn && (
             <div className="flex gap-2">
               <Button
@@ -323,12 +350,12 @@ function Index() {
             <BoardEditor
               initialFen={fen}
               style={boardStyle}
-              onInsert={(f) => {
-                const g = `[Event "Posición"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n[SetUp "1"]\n[FEN "${f}"]\n\n*`;
-                setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + g);
+              onInsert={(f) => replaceBoard(f)}
+              onInsertNew={(f) => {
+                setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + positionGame(f));
                 setGi(games.length);
                 setEditing(false);
-                toast.success("Posición añadida al PGN");
+                toast.success("Posición añadida como partida nueva");
               }}
             />
           ) : (<>
@@ -374,16 +401,15 @@ function Index() {
           )}
 
           <p className="break-all text-center font-mono text-xs text-muted-foreground">{fen}</p>
-          <EnginePanel fen={fen} onBest={setBest} />
+          <EnginePanel fen={fen} onBest={setBest} onInsert={addAnalysis} />
           </>)}
           <div className="space-y-3 rounded-lg border border-border bg-card p-3">
             <div className="flex gap-1">
-              {([["tree", "Árbol"], ["book", "Libros"], ["tour", "Torneo"]] as const).map(([k, l]) => (
+              {([["tree", "Árbol"], ["tour", "Torneo"]] as const).map(([k, l]) => (
                 <Button key={k} size="sm" variant={toolTab === k ? "default" : "outline"} onClick={() => setToolTab(k)}>{l}</Button>
               ))}
             </div>
             {toolTab === "tree" && <OpeningTree fen={fen} allPgn={allPgn} gamePgn={texts[gi] ?? ""} onFen={setVarFen} />}
-            {toolTab === "book" && <BookReader fen={fen} gamePgn={texts[gi] ?? ""} onFen={setVarFen} />}
             {toolTab === "tour" && <TournamentTools fen={fen} gamePgn={texts[gi] ?? ""} allPgn={allPgn} onFen={setVarFen} onBlind={setBlind} />}
           </div>
           <DatabasePanel pgn={pgn} onOpen={(p, name) => { setPgn(p); setNotes(""); setFileName(name); setGi(0); }} />
