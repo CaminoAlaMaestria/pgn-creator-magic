@@ -212,7 +212,7 @@ function Index() {
   function replaceBoard(f: string) {
     const cur = texts[gi];
     const g = positionGame(f, game?.headers ?? {});
-    if (cur && pgn.includes(cur)) setPgn(pgn.replace(cur, g));
+    if (cur && pgn.includes(cur)) setPgn(pgn.replace(cur, () => g));
     else setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + g);
     setEditing(false);
     toast.success("Tablero sustituido");
@@ -225,7 +225,7 @@ function Index() {
     } else if (varFen) {
       toast.error("Vuelve a la línea principal para insertar el análisis.");
       return;
-    } else setPgn(pgn.replace(cur, insertAnalysis(cur, Math.min(ply, game.fens.length - 1), fen, lines)));
+    } else { const next = insertAnalysis(cur, Math.min(ply, game.fens.length - 1), fen, lines); setPgn(pgn.replace(cur, () => next)); };
     toast.success(lines.length > 1 ? `${lines.length} líneas añadidas al PGN` : "Mejor línea añadida al PGN");
   }
 
