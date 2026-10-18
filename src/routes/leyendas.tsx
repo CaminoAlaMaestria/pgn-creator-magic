@@ -189,7 +189,7 @@ function LegendsPage() {
           <p className="text-sm text-muted-foreground">Nivel {rival.n} · {rival.elo} Elo orientativo · {rival.style}</p>
           <div className="flex items-start gap-2">
             <blockquote className="flex-1 border-l-2 border-primary pl-4 text-lg">«{rival.quote}»</blockquote>
-            <Button size="icon" variant="outline" aria-label="Escuchar frase" onClick={() => speak(`${rival.name}: ${rival.quote}`)}><Volume2 /></Button>
+            <Button size="icon" variant="outline" aria-label="Escuchar frase" onClick={() => speak(`${rival.name}: ${rival.quote}`, FEMALE_LEGENDS.includes(rival.name))}><Volume2 /></Button>
             <Button size="icon" variant="outline" aria-label="Silenciar" onClick={stopSpeaking}><VolumeX /></Button>
           </div>
           {medal && <div role="dialog" aria-label="Medalla de logro" className="space-y-3 rounded-lg border-2 border-primary bg-card p-4 text-center shadow-lg">
@@ -198,7 +198,7 @@ function LegendsPage() {
             <p className="text-xs text-muted-foreground">Era {medal.era} · {ERAS[medal.era - 1]} · Nivel {medal.n}</p>
             <p className="text-sm">{BIOS[medal.n - 1]}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" onClick={() => speak(BIOS[medal.n - 1] ?? "")}><Volume2 />Volver a escuchar</Button>
+              <Button variant="outline" onClick={() => speak(BIOS[medal.n - 1] ?? "", FEMALE_LEGENDS.includes(medal.name))}><Volume2 />Volver a escuchar</Button>
               {LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />Siguiente rival</Button>}
             </div>
           </div>}
