@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { GitBranch, Sparkles } from "lucide-react";
+import { toast } from "sonner";
+import { GitBranch, Loader2, Sparkles, Upload, X } from "lucide-react";
 import { buildTree, findNovelty, parseGames, treeMoves, type TreeMove } from "@/lib/chess-tools";
 import { MASTER_LINES_PGN } from "@/lib/master-lines";
+import { countGames } from "@/lib/pgn-databases";
+import { kvGet, kvSet } from "@/lib/kv-store";
 
 type Source = "local" | "masters";
 
@@ -22,9 +25,28 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
   const [masters, setMasters] = useState<TreeMove[] | null>(null);
   const [opening, setOpening] = useState("");
   const [err, setErr] = useState("");
+  const [userMaster, setUserMaster] = useState<{ name: string; pgn: string } | null>(null);
+  const [loadingFile, setLoadingFile] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { kvGet<{ name: string; pgn: string }>("master-base").then((v) => v && setUserMaster(v)).catch(() => {}); }, []);
   const tree = useMemo(() => buildTree(parseGames(allPgn)), [allPgn]);
   const local = useMemo(() => treeMoves(tree, fen), [tree, fen]);
   const offlineTree = useMemo(() => buildTree(parseGames(MASTER_LINES_PGN)), []);
+  const userTree = useMemo(() => (userMaster ? buildTree(parseGames(userMaster.pgn)) : null), [userMaster]);
+
+  async function uploadMaster(f: File) {
+    setLoadingFile(true);
+    try {
+      const pgn = await f.text();
+      const n = countGames(pgn);
+      if (!n) throw new Error("El archivo no contiene partidas PGN");
+      const v = { name: f.name, pgn };
+      await kvSet("master-base", v);
+      setUserMaster(v); setSrc("masters");
+      toast.success(`Base magistral cargada: ${n} partidas`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "No se pudo leer el archivo"); }
+    finally { setLoadingFile(false); }
+  }
 
   const novelty = useMemo(() => {
     const g = parseGames(gamePgn)[0];
@@ -36,6 +58,7 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
 
   useEffect(() => {
     if (src !== "masters") return;
+    if (userTree) { setOpening(""); setErr(`Base magistral propia: ${userMaster?.name}`); setMasters(treeMoves(userTree, fen)); return; }
     let dead = false;
     setErr(""); setMasters(null);
     fetch(`https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}`)
@@ -45,9 +68,9 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
         setOpening(d.opening ? `${d.opening.eco} · ${d.opening.name}` : "");
         setMasters(d.moves.map((m) => ({ san: m.san, games: m.white + m.draws + m.black, white: m.white, draw: m.draws, black: m.black, elo: m.averageRating, eloN: 1 })));
       })
-      .catch(() => { if (!dead) { setOpening(""); setMasters(treeMoves(offlineTree, fen)); setErr("Teoría magistral integrada (el servicio en línea de partidas de maestros ya solo admite usuarios registrados). Las cifras indican cuántas líneas principales siguen cada jugada."); } });
+      .catch(() => { if (!dead) { setOpening(""); setMasters(treeMoves(offlineTree, fen)); setErr("Teoría magistral integrada. Sube tu archivo PGN de base magistral para ver estadísticas reales de partidas."); } });
     return () => { dead = true; };
-  }, [src, fen, offlineTree]);
+  }, [src, fen, offlineTree, userTree, userMaster]);
 
   const moves = src === "local" ? local : masters ?? [];
   function play(san: string) {
@@ -63,6 +86,17 @@ export function OpeningTree({ fen, allPgn, gamePgn, onFen }: { fen: string; allP
           <option value="local">Mis bases + PGN actual</option>
           <option value="masters">Base magistral</option>
         </select>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button className="flex items-center gap-1 rounded border border-input px-2 py-1 hover:bg-accent" disabled={loadingFile} onClick={() => fileRef.current?.click()}>
+          {loadingFile ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}Subir base magistral (.pgn)
+        </button>
+        {userMaster && (
+          <span className="flex items-center gap-1 text-muted-foreground">{userMaster.name}
+            <button aria-label="Quitar base magistral" onClick={async () => { await kvSet("master-base", undefined); setUserMaster(null); }}><X className="h-3 w-3" /></button>
+          </span>
+        )}
+        <input ref={fileRef} type="file" hidden accept=".pgn,.txt" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadMaster(f); e.target.value = ""; }} />
       </div>
       {opening && src === "masters" && <p className="text-sm font-medium">{opening}</p>}
       {err && <p className="text-xs text-muted-foreground">{err}</p>}
