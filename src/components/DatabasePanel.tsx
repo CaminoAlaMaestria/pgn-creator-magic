@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Database, Download, FolderOpen, Plus, Save, Trash2 } from "lucide-react";
+import { Database, Download, FolderOpen, Plus, Save, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { countGames, loadDatabases, saveDatabases, type PgnDatabase } from "@/lib/pgn-databases";
 
@@ -8,6 +8,7 @@ export function DatabasePanel({ pgn, onOpen }: { pgn: string; onOpen: (pgn: stri
   const [dbs, setDbs] = useState<PgnDatabase[]>([]);
   const [sel, setSel] = useState("");
   const [q, setQ] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { const d = loadDatabases(); setDbs(d); setSel(d[0]?.id ?? ""); }, []);
   const db = dbs.find((d) => d.id === sel);
 
@@ -19,6 +20,13 @@ export function DatabasePanel({ pgn, onOpen }: { pgn: string; onOpen: (pgn: stri
     if (!name) return;
     const n = { id: crypto.randomUUID(), name, pgn: "", updated: Date.now() };
     if (persist([...dbs, n])) setSel(n.id);
+  }
+  async function upload(f: File) {
+    const text = (await f.text()).trim();
+    const n = countGames(text);
+    if (!n) { toast.error("El archivo no contiene partidas PGN"); return; }
+    const base = { id: crypto.randomUUID(), name: f.name.replace(/\.[^.]+$/, ""), pgn: text, updated: Date.now() };
+    if (persist([...dbs, base])) { setSel(base.id); toast.success(`Base «${base.name}» importada: ${n} partidas`); }
   }
   function addCurrent() {
     if (!db || !pgn.trim()) return;
@@ -40,6 +48,8 @@ export function DatabasePanel({ pgn, onOpen }: { pgn: string; onOpen: (pgn: stri
         <Database className="h-4 w-4 text-primary" />
         <span className="font-display text-lg">Mis bases PGN</span>
         <Button size="sm" variant="outline" className="ml-auto gap-1" onClick={create}><Plus className="h-3 w-3" />Nueva base</Button>
+        <Button size="sm" variant="outline" className="gap-1" onClick={() => fileRef.current?.click()}><Upload className="h-3 w-3" />Subir base</Button>
+        <input ref={fileRef} type="file" hidden accept=".pgn,.txt" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
       </div>
       {dbs.length === 0 ? <p className="text-sm text-muted-foreground">Crea una base para ir guardando tus partidas.</p> : (
         <>
