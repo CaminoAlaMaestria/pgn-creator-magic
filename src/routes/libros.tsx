@@ -10,6 +10,7 @@ import { AnalysisBoard } from "@/components/AnalysisBoard";
 import { convertToPgn } from "@/lib/pgn.functions";
 import { playLine, tokenizeBook } from "@/lib/chess-tools";
 import { deleteBook, listBooks, makeCover, saveBook, type Book } from "@/lib/library";
+import shelfImg from "@/assets/estanteria.png.asset.json";
 
 export const Route = createFileRoute("/libros")({
   head: () => ({
@@ -26,6 +27,10 @@ export const Route = createFileRoute("/libros")({
 });
 
 const START = new Chess().fen();
+// Interior of each compartment of the shelf photo, as % of image height (top, bottom).
+const SHELF_ROWS: [number, number][] = [[8, 17.5], [25.5, 38.5], [43, 59], [63, 76], [83, 94]];
+const PER_ROW = 7;
+function chunk<T>(a: T[], n: number): T[][] { const r: T[][] = []; for (let i = 0; i < a.length; i += n) r.push(a.slice(i, i + n)); return r; }
 
 function Library() {
   const [books, setBooks] = useState<Book[]>([]);
@@ -86,23 +91,30 @@ function Library() {
             {tab === "recent" ? "Todavía no has abierto ningún libro." : "Tu estantería está vacía. Pulsa «Añadir libro» para guardar un PDF o texto de ajedrez."}
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-4">
-            {shown.map((b) => (
-              <div key={b.id} className="relative flex flex-col justify-end border-b-[14px] border-shelf-edge bg-shelf px-2 pt-6 shadow-inner">
-                <div className="mb-1 h-1.5 overflow-hidden rounded-full bg-shelf-tab/60">
-                  <div className="h-full bg-primary-foreground" style={{ width: `${Math.round((b.page / Math.max(1, b.total)) * 100)}%` }} />
-                </div>
-                <button onClick={async () => { const nb = { ...b, openedAt: Date.now() }; await saveBook(nb); setOpen(nb); }} className="aspect-[2/3] overflow-hidden rounded-sm bg-card shadow-lg" title={b.name}>
-                  {b.cover ? <img src={b.cover} alt={b.name} className="h-full w-full object-cover" /> : (
-                    <span className="flex h-full items-center justify-center p-2 text-center font-display text-lg">{b.name}</span>
-                  )}
-                </button>
-                <div className="flex items-center gap-1 py-1 text-xs text-primary-foreground">
-                  <span className="truncate">{b.name}</span>
-                  <button className="ml-auto" aria-label={`Borrar ${b.name}`} onClick={async () => { if (confirm(`¿Quitar «${b.name}» de la biblioteca?`)) { await deleteBook(b.id); refresh(); } }}><Trash2 className="h-3 w-3" /></button>
-                </div>
+          <div className="space-y-2">
+            {chunk(shown, SHELF_ROWS.length * PER_ROW).map((unit, ui) => (
+              <div key={ui} className="relative w-full overflow-hidden rounded-md shadow-xl" style={{ aspectRatio: "1024 / 572", backgroundImage: `url(${shelfImg.url})`, backgroundSize: "100% 100%" }}>
+                {chunk(unit, PER_ROW).map((row, ri) => {
+                  const [top, bottom] = SHELF_ROWS[ri]!;
+                  return (
+                    <div key={ri} className="absolute flex items-end justify-start gap-[1.5%]" style={{ top: `${top}%`, height: `${bottom - top}%`, left: "9%", right: "9%" }}>
+                      {row.map((b) => (
+                        <div key={b.id} className="group relative h-full" style={{ aspectRatio: "2 / 3" }}>
+                          <button onClick={async () => { const nb = { ...b, openedAt: Date.now() }; await saveBook(nb); setOpen(nb); }} className="h-full w-full overflow-hidden rounded-[2px] bg-card shadow-[2px_2px_6px_rgba(0,0,0,0.5)]" title={b.name}>
+                            {b.cover ? <img src={b.cover} alt={b.name} className="h-full w-full object-cover" /> : (
+                              <span className="flex h-full items-center justify-center p-0.5 text-center text-[8px] leading-tight sm:text-xs">{b.name}</span>
+                            )}
+                            <span className="absolute inset-x-0 bottom-0 h-[3px] bg-shelf-tab/60"><span className="block h-full bg-primary" style={{ width: `${Math.round((b.page / Math.max(1, b.total)) * 100)}%` }} /></span>
+                          </button>
+                          <button className="absolute -right-1 -top-1 hidden rounded-full bg-destructive p-0.5 text-destructive-foreground group-hover:block" aria-label={`Borrar ${b.name}`} onClick={async () => { if (confirm(`¿Quitar «${b.name}» de la biblioteca?`)) { await deleteBook(b.id); refresh(); } }}><Trash2 className="h-3 w-3" /></button>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             ))}
+            <p className="text-center text-xs text-muted-foreground">Mantén el ratón sobre un libro para borrarlo.</p>
           </div>
         )}
       </main>

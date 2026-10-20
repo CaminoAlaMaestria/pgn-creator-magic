@@ -12,3 +12,5 @@
 - Keep PGN error highlighting in a mirrored textarea component, using parser-reported tokens and a game-level fallback, so editing preserves the original PGN text.
 - Keep the legends campaign at the dedicated `/leyendas` file route, reusing the shared rival data and chess rules; navigation must resolve to a playable page.
 - Keep the book library at the dedicated `/libros` route with books stored in browser IndexedDB, reusing the shared AnalysisBoard (styles, editor, engine) so it matches the PGN screen.
+- Offline support uses public/sw.js registered from __root only outside preview/iframes, so the editor preview never serves stale cached code.
+- Large uploaded PGN bases (master base) live in IndexedDB via src/lib/kv-store.ts, because localStorage is too small.
