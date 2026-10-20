@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
-import { ArrowLeft, Download, Lock, RefreshCw, Swords, Volume2, VolumeX, Medal } from "lucide-react";
+import { ArrowLeft, Copy, Download, Lock, RefreshCw, Swords, Volume2, VolumeX, Medal } from "lucide-react";
+import { toast } from "sonner";
+import { makeRewardCode, type RewardCode } from "@/lib/diagonal-code";
 import { Button } from "@/components/ui/button";
 import { ChessBoard } from "@/components/ChessBoard";
 import { createEngine } from "@/lib/engine";
@@ -64,6 +66,7 @@ function LegendsPage() {
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState("");
   const [medal, setMedal] = useState<Legend | null>(null);
+  const [reward, setReward] = useState<RewardCode | null>(null);
   const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
   const recorded = useRef(false);
   const fen = game.fen();
@@ -90,7 +93,7 @@ function LegendsPage() {
     saveProgress(updated); setProgress(updated);
     next.header("Result", won ? "1-0" : lost ? "0-1" : "1/2-1/2");
     setResult(won ? "¡Victoria!" : lost ? "Derrota" : "Tablas");
-    if (won) { setMedal(rival); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`, FEMALE_LEGENDS.includes(rival.name)); }
+    if (won) { setMedal(rival); setReward(makeRewardCode(rival.n)); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`, FEMALE_LEGENDS.includes(rival.name)); }
   }
 
   function play(square: string) {
@@ -201,6 +204,14 @@ function LegendsPage() {
               <Button variant="outline" onClick={() => speak(BIOS[medal.n - 1] ?? "", FEMALE_LEGENDS.includes(medal.name))}><Volume2 />Volver a escuchar</Button>
               {LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />Siguiente rival</Button>}
             </div>
+            {reward && <div className="space-y-2 text-left">
+              <p className="text-sm font-semibold">Código de mejora para Diagonal</p>
+              <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs">{JSON.stringify(reward, null, 2)}</pre>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(JSON.stringify(reward, null, 2)).then(() => toast.success("Código copiado"))}><Copy />Copiar código</Button>
+                <Button size="sm" variant="outline" onClick={() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(reward, null, 2)], { type: "application/json" })); a.download = `${reward.id}.json`; a.click(); }}><Download />Descargar JSON</Button>
+              </div>
+            </div>}
           </div>}
           <p role="status" className="font-semibold">{result || (thinking ? `${rival.name} está pensando…` : game.turn() === "w" ? (game.isCheck() ? "Estás en jaque · Tu turno" : "Tu turno · Blancas") : "Turno de las negras")}</p>
           {engineError && <div role="alert" className="space-y-2 text-destructive"><p>{engineError}</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}><RefreshCw />Reintentar jugada</Button></div>}
