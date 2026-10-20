@@ -15,3 +15,8 @@
 - [x] Editar tablero sustituye la posición actual
 - [x] Base magistral sin depender del servicio en línea
 - [x] Biblioteca de libros en /libros con estantería, detección de tableros y tablero completo (estilos, editor, motor)
+- [x] Código JSON para Diagonal al ganar en Duelo de leyendas
+- [x] PWA sin conexión (manifest, service worker) y política de privacidad /privacidad
+- [x] Banner, capturas, icono peón y textos de tienda
+- [x] Biblioteca con foto de estantería y portadas dentro de los estantes
+- [x] Subir base magistral al Árbol de aperturas y subir base propia en Mis bases PGN
