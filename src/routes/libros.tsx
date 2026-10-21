@@ -86,13 +86,14 @@ function Library() {
         </nav>
       </header>
       <main className="mx-auto max-w-5xl px-3 py-6">
-        {shown.length === 0 ? (
-          <p className="rounded-lg bg-shelf-tab p-6 text-center text-sm">
+        {shown.length === 0 && (
+          <p className="mx-auto mb-3 max-w-md rounded-lg bg-shelf-tab p-4 text-center text-sm">
             {tab === "recent" ? "Todavía no has abierto ningún libro." : "Tu estantería está vacía. Pulsa «Añadir libro» para guardar un PDF o texto de ajedrez."}
           </p>
-        ) : (
+        )}
+        {(
           <div className="space-y-2">
-            {chunk(shown, SHELF_ROWS.length * PER_ROW).map((unit, ui) => (
+            {(shown.length ? chunk(shown, SHELF_ROWS.length * PER_ROW) : [[] as Book[]]).map((unit, ui) => (
               <div key={ui} className="relative mx-auto w-full max-w-md overflow-hidden rounded-md shadow-xl" style={{ aspectRatio: "1080 / 1920", backgroundImage: `url(${shelfImg.url})`, backgroundSize: "100% 100%" }}>
                 {chunk(unit, PER_ROW).map((row, ri) => {
                   const [top, bottom] = SHELF_ROWS[ri]!;
