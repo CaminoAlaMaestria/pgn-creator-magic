@@ -20,3 +20,8 @@
 - [x] Banner, capturas, icono peón y textos de tienda
 - [x] Biblioteca con foto de estantería y portadas dentro de los estantes
 - [x] Subir base magistral al Árbol de aperturas y subir base propia en Mis bases PGN
+- [ ] Fondo biblioteca 1080×1920 con libros en las baldas
+- [ ] Botones Duelo/Biblioteca bajo el título
+- [ ] Restaurar icono anterior, descargable PNG 512×512
+- [ ] 4 capturas teléfono PNG 1080×1920
+- [ ] Bases PGN (magistral y propias) guardadas en la nube
