@@ -10,7 +10,7 @@ import { AnalysisBoard } from "@/components/AnalysisBoard";
 import { convertToPgn } from "@/lib/pgn.functions";
 import { playLine, tokenizeBook } from "@/lib/chess-tools";
 import { deleteBook, listBooks, makeCover, saveBook, type Book } from "@/lib/library";
-import shelfImg from "@/assets/estanteria.png.asset.json";
+import shelfImg from "@/assets/estanteria-916.jpg.asset.json";
 
 export const Route = createFileRoute("/libros")({
   head: () => ({
@@ -27,9 +27,9 @@ export const Route = createFileRoute("/libros")({
 });
 
 const START = new Chess().fen();
-// Interior of each compartment of the shelf photo, as % of image height (top, bottom).
-const SHELF_ROWS: [number, number][] = [[8, 17.5], [25.5, 38.5], [43, 59], [63, 76], [83, 94]];
-const PER_ROW = 7;
+// Interior of each compartment of the 1080×1920 shelf photo, as % of image height (top, bottom).
+const SHELF_ROWS: [number, number][] = [[6, 16.5], [21, 33.5], [37.5, 48.8], [53, 64.4], [69, 78.9], [84, 94.8]];
+const PER_ROW = 5;
 function chunk<T>(a: T[], n: number): T[][] { const r: T[][] = []; for (let i = 0; i < a.length; i += n) r.push(a.slice(i, i + n)); return r; }
 
 function Library() {
@@ -86,18 +86,19 @@ function Library() {
         </nav>
       </header>
       <main className="mx-auto max-w-5xl px-3 py-6">
-        {shown.length === 0 ? (
-          <p className="rounded-lg bg-shelf-tab p-6 text-center text-sm">
+        {shown.length === 0 && (
+          <p className="mx-auto mb-3 max-w-md rounded-lg bg-shelf-tab p-4 text-center text-sm">
             {tab === "recent" ? "Todavía no has abierto ningún libro." : "Tu estantería está vacía. Pulsa «Añadir libro» para guardar un PDF o texto de ajedrez."}
           </p>
-        ) : (
+        )}
+        {(
           <div className="space-y-2">
-            {chunk(shown, SHELF_ROWS.length * PER_ROW).map((unit, ui) => (
-              <div key={ui} className="relative w-full overflow-hidden rounded-md shadow-xl" style={{ aspectRatio: "1024 / 572", backgroundImage: `url(${shelfImg.url})`, backgroundSize: "100% 100%" }}>
+            {(shown.length ? chunk(shown, SHELF_ROWS.length * PER_ROW) : [[] as Book[]]).map((unit, ui) => (
+              <div key={ui} className="relative mx-auto w-full max-w-md overflow-hidden rounded-md shadow-xl" style={{ aspectRatio: "1080 / 1920", backgroundImage: `url(${shelfImg.url})`, backgroundSize: "100% 100%" }}>
                 {chunk(unit, PER_ROW).map((row, ri) => {
                   const [top, bottom] = SHELF_ROWS[ri]!;
                   return (
-                    <div key={ri} className="absolute flex items-end justify-start gap-[1.5%]" style={{ top: `${top}%`, height: `${bottom - top}%`, left: "9%", right: "9%" }}>
+                    <div key={ri} className="absolute flex items-end justify-start gap-[2%]" style={{ top: `${top}%`, height: `${bottom - top}%`, left: "8%", right: "8%" }}>
                       {row.map((b) => (
                         <div key={b.id} className="group relative h-full" style={{ aspectRatio: "2 / 3" }}>
                           <button onClick={async () => { const nb = { ...b, openedAt: Date.now() }; await saveBook(nb); setOpen(nb); }} className="h-full w-full overflow-hidden rounded-[2px] bg-card shadow-[2px_2px_6px_rgba(0,0,0,0.5)]" title={b.name}>

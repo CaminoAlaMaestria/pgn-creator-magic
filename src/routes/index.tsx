@@ -232,19 +232,22 @@ function Index() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-          <div className="flex items-center gap-3">
-            <a href="/icon-512.png" download="pgn-scribe-icon-512.png" title="Descargar icono (512×512 PNG)">
-              <img src="/icon-512.png" alt="PGN Scribe" width={40} height={40} className="h-10 w-10 rounded-lg" />
-            </a>
-            <div>
-              <h1 className="font-display text-2xl font-semibold tracking-tight">PGN Scribe</h1>
-              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-5">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3">
+              <a href="/icon-512.png" download="pgn-scribe-icon-512.png" title="Descargar icono (512×512 PNG)">
+                <img src="/icon-512.png" alt="PGN Scribe" width={40} height={40} className="h-10 w-10 rounded-lg" />
+              </a>
+              <div>
+                <h1 className="font-display text-2xl font-semibold tracking-tight">PGN Scribe</h1>
+                <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link to="/leyendas" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
-            <Link to="/libros" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">📚 Biblioteca</Link>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/leyendas" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
+              <Link to="/libros" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">📚 Biblioteca</Link>
+              <a href="/icon-512.png" download="pgn-scribe-icon-512.png" className="rounded-md border border-border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">⬇️ Icono 512 PNG</a>
+            </div>
           </div>
           {pgn && (
             <div className="flex gap-2">
