@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
@@ -243,9 +244,10 @@ function Index() {
                 <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
               </div>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <Link to="/leyendas" className="whitespace-nowrap rounded-md border border-primary px-2 py-1.5 text-center text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
-              <Link to="/libros" className="whitespace-nowrap rounded-md border border-primary px-2 py-1.5 text-center text-sm font-semibold text-primary hover:bg-primary/10">📚 Biblioteca</Link>
+            <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2">
+              <Link to="/leyendas" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">⚔️ Duelo de Leyendas</Link>
+              <Link to="/libros" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">📚 Biblioteca</Link>
+              <ThemeToggle />
             </div>
           </div>
           {pgn && (
