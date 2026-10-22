@@ -243,10 +243,9 @@ function Index() {
                 <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Link to="/leyendas" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
-              <Link to="/libros" className="rounded-md border border-primary px-3 py-1.5 text-sm font-semibold text-primary hover:bg-primary/10">📚 Biblioteca</Link>
-              <a href="/icon-512.png" download="pgn-scribe-icon-512.png" className="rounded-md border border-border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">⬇️ Icono 512 PNG</a>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Link to="/leyendas" className="whitespace-nowrap rounded-md border border-primary px-2 py-1.5 text-center text-sm font-semibold text-primary hover:bg-primary/10">⚔️ Duelo de Leyendas</Link>
+              <Link to="/libros" className="whitespace-nowrap rounded-md border border-primary px-2 py-1.5 text-center text-sm font-semibold text-primary hover:bg-primary/10">📚 Biblioteca</Link>
             </div>
           </div>
           {pgn && (
