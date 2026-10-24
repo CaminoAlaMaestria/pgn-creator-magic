@@ -12,7 +12,7 @@ function board(fen: string): Record<string, string> {
     let c = 0;
     for (const ch of row) {
       if (/\d/.test(ch)) c += Number(ch);
-      else { out["abcdefgh"[c] + (8 - r)] = ch; c++; }
+      else { out[`${"abcdefgh".charAt(c)}${8 - r}`] = ch; c++; }
     }
   });
   return out;
