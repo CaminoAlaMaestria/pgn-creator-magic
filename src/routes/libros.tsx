@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { correctionsPrompt, recordCorrection } from "@/lib/fen-learning";
 import { ArrowLeft, BookPlus, Loader2, ScanSearch, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PdfViewer } from "@/components/PdfViewer";
