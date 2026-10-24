@@ -7,6 +7,7 @@ type Input = {
   existing?: string;
   scoresheet?: boolean;
   handwriting?: { name: string; image: string; transcription: string };
+  corrections?: string;
   data: string; // base64 (pdf), data URL (image) or plain text
 };
 
@@ -55,6 +56,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
         { type: "input_text", text: `Transcripción correcta de la muestra:\n${data.handwriting.transcription.slice(0, 5000)}` },
       );
     }
+    if (data.corrections?.trim()) content.push({ type: "input_text", text: data.corrections.slice(0, 6000) });
     content.push({ type: "input_text", text: `Convierte a PGN el siguiente contenido (archivo: ${data.filename}).` });
     if (data.kind === "pdf")
       content.push({ type: "input_file", filename: data.filename, file_data: `data:application/pdf;base64,${data.data}` });

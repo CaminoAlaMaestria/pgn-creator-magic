@@ -149,7 +149,7 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
     setScanning(true);
     try {
       const data = canvas.current.toDataURL("image/jpeg", 0.85);
-      const r = await convert({ data: { kind: "image", filename: `${book.name} p${page}.jpg`, data } });
+      const r = await convert({ data: { kind: "image", filename: `${book.name} p${page}.jpg`, data, corrections: correctionsPrompt(`libro:${book.name}`) } });
       const found: Diagram[] = [];
       for (const g of r.pgn.split(/\n\s*\n(?=\s*\[)/)) {
         const f = /\[FEN "([^"]+)"\]/.exec(g)?.[1];
@@ -224,7 +224,13 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
               <Button size="sm" variant="outline" onClick={() => stepTo(step + 1)}>▶</Button>
             </div>
           )}
-          <AnalysisBoard fen={fen} onFen={(f) => { setFen(f); setLineFens([]); }} />
+          <AnalysisBoard fen={fen} onFen={(f) => {
+            if (diagrams.some((d) => d.fen === fen)) {
+              const n = recordCorrection(`libro:${book.name}`, fen, f);
+              if (n) toast.success(`La IA aprendió ${n} corrección(es) de este libro`);
+            }
+            setFen(f); setLineFens([]);
+          }} />
         </section>
       </main>
     </div>

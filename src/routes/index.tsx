@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { PgnEditor, locatePgnError } from "@/components/PgnEditor";
 import { ChessBoard } from "@/components/ChessBoard";
 import { convertToPgn } from "@/lib/pgn.functions";
+import { correctionsPrompt, recordCorrection } from "@/lib/fen-learning";
 import { mainLineAnnotations, normalizePgnAnnotations } from "@/lib/pgn-annotations";
 import { formatTime, parseMoveTree, type MoveNode } from "@/lib/pgn-tree";
 import { HandwritingProfiles, type HandwritingProfile } from "@/components/HandwritingProfiles";
@@ -119,6 +120,7 @@ async function fileToPayload(file: File) {
 
 function Index() {
   const convert = useServerFn(convertToPgn);
+  const aiFens = useRef(new Set<string>());
   const [pgn, setPgn] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -169,7 +171,8 @@ function Index() {
       const payload = await fileToPayload(file);
       if (payload.kind === "text" && !payload.data.trim()) throw new Error("El documento no contiene texto.");
       const profile = profiles.find((p) => p.id === profileId);
-      const r = await convert({ data: { ...payload, existing: pgn, scoresheet, ...(scoresheet && profile ? { handwriting: { name: profile.name, image: profile.image, transcription: profile.transcription } } : {}) } });
+      const r = await convert({ data: { ...payload, existing: pgn, scoresheet, corrections: correctionsPrompt("documentos"), ...(scoresheet && profile ? { handwriting: { name: profile.name, image: profile.image, transcription: profile.transcription } } : {}) } });
+      for (const m of r.pgn.matchAll(/\[FEN "([^"]+)"\]/g)) aiFens.current.add(m[1]!);
       setPgn(r.pgn.trim());
       setNotes(r.notes);
       setGi(0);
@@ -216,7 +219,8 @@ function Index() {
     if (cur && pgn.includes(cur)) setPgn(pgn.replace(cur, () => g));
     else setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + g);
     setEditing(false);
-    toast.success("Tablero sustituido");
+    const n = aiFens.current.has(fen) ? recordCorrection("documentos", fen, f) : 0;
+    toast.success(n ? `Tablero sustituido · la IA aprendió ${n} corrección(es)` : "Tablero sustituido");
   }
   function addAnalysis(lines: AnalysisLine[]) {
     const cur = texts[gi];
