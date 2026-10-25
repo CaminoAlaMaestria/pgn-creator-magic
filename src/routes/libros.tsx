@@ -252,6 +252,7 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
             }
             setFen(f); setLineFens([]);
           }} />
+          {book.kind === "pdf" && textBox}
         </section>
       </main>
     </div>
