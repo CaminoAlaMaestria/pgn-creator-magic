@@ -179,6 +179,16 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
   }
   function stepTo(i: number) { const j = Math.max(0, Math.min(lineFens.length - 1, i)); setStep(j); setFen(lineFens[j]!); }
 
+  const textBox = text.trim() ? (
+    <div className="max-h-72 overflow-auto whitespace-pre-wrap rounded border border-border bg-card p-3 text-sm leading-7">
+      {tokens.map((t, i) => t.kind === "text" ? <span key={i}>{t.value}</span> : (
+        <button key={i} onClick={() => { if (t.kind === "fen") { try { setFen(new Chess(t.value).fen()); setLineFens([]); } catch { /* invalid */ } } else openLine(t.value); }} className="rounded bg-primary/15 px-1 font-mono hover:bg-primary hover:text-primary-foreground">
+          {t.kind === "fen" ? "▦ diagrama" : t.value}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border bg-shelf-tab">
