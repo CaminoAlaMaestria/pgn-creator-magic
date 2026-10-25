@@ -34,6 +34,8 @@ Reglas:
 - Texto introductorio sin jugadas: ponlo como comentario inicial de la partida correspondiente.
 - Terminación: cada partida termina con su resultado (1-0, 0-1, 1/2-1/2 o *). Separa partidas con una línea en blanco.
 - Tiempos: si el original indica tiempo consumido por jugada, escríbelo en un comentario tras la jugada como { [%emt H:MM:SS] }; si indica el tiempo restante del reloj, como { [%clk H:MM:SS] }. Ejemplo: e4 { [%emt 0:00:45] } e5 { [%clk 1:29:10] }.
+- NUNCA te niegues a generar PGN ni digas que "no es posible generar un PGN válido". Aunque no haya partidas completas, cada diagrama, posición o ejercicio táctico se convierte en una partida con [SetUp "1"] y [FEN "..."]. Si el original no indica número de jugada, la primera jugada tras la posición lleva el nº 1 (y en el FEN el número de jugada es 1): "1. Td8+" si juegan blancas o "1... De5" si juegan negras. Si no hay jugadas, deja solo la posición, el texto como comentario { } y el resultado *.
+- Si una posición es atípica o ilegal (p. ej. sin reyes, problemas de composición), CONSÉRVALA tal cual en el PGN, no inventes ni añadas piezas, y avísalo en "notes".
 - En "notes" explica brevemente (en español) dudas o partes ilegibles.`;
 
 const SCORESHEET = `El contenido es una PLANILLA DE PARTIDA ESCRITA A MANO. Lee cada casilla de jugada en orden (columna blancas / negras). Las planillas suelen estar en notación española (R=K, D=Q, T=R, A=B, C=N, peón sin letra): conviértela a SAN inglés. Si un trazo es ambiguo, elige la jugada LEGAL en esa posición que mejor encaje con lo escrito y menciónalo en "notes". Lee también los nombres de jugadores, evento, fecha, ronda y resultado de la cabecera de la planilla, y los tiempos anotados junto a las jugadas.`;
@@ -122,7 +124,9 @@ export const convertToPgn = createServerFn({ method: "POST" })
       // Verify the result with a real chess engine and ask Gemini to re-read on errors.
       let result = await callGemini([]);
       let problems = validatePgn(result.pgn);
-      for (let attempt = 0; attempt < 2 && problems.length; attempt++) {
+      // Positions without kings are kept on purpose (only warned), so they don't trigger re-reads.
+      const retryable = (p: string[]) => p.filter((x) => !x.includes("rey de cada color") && !/king|rey/i.test(x));
+      for (let attempt = 0; attempt < 2 && retryable(problems).length; attempt++) {
         let retry: { pgn: string; notes: string };
         try {
           retry = await callGemini([
