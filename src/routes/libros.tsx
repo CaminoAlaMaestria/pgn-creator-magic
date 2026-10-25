@@ -136,6 +136,9 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
   const [scanning, setScanning] = useState(false);
   const [page, setPage] = useState(book.page);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const dragging = useRef(false);
+  const [ratio, setRatio] = useState(50);
   const tokens = useMemo(() => tokenizeBook(text), [text]);
 
   useEffect(() => { if (book.kind === "text") book.blob.text().then(setText); }, [book]);
@@ -184,8 +187,8 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
           <h1 className="truncate font-display text-xl font-semibold">{book.name}</h1>
         </div>
       </header>
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-2">
-        <section className="space-y-3">
+      <main ref={mainRef} className="mx-auto flex h-[calc(100dvh-58px)] max-w-7xl flex-col px-2 py-2 lg:grid lg:h-auto lg:grid-cols-2 lg:gap-6 lg:px-4 lg:py-6" style={{ ["--top" as string]: `${ratio}%` }}>
+        <section className="h-[var(--top)] shrink-0 space-y-3 overflow-auto lg:h-auto lg:overflow-visible">
           {book.kind === "pdf" && (
             <>
               <PdfViewer file={book.blob} onText={onText} initialPage={book.page} onPage={onPage} canvasRef={canvas} />
@@ -217,7 +220,22 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
             </div>
           )}
         </section>
-        <section className="space-y-3">
+        <div
+          role="separator"
+          aria-label="Arrastra para cambiar el tamaño del libro y del tablero"
+          className="flex h-6 shrink-0 cursor-row-resize touch-none items-center justify-center lg:hidden"
+          onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); dragging.current = true; }}
+          onPointerMove={(e) => {
+            if (!dragging.current || !mainRef.current) return;
+            const r = mainRef.current.getBoundingClientRect();
+            setRatio(Math.max(15, Math.min(85, ((e.clientY - r.top) / r.height) * 100)));
+          }}
+          onPointerUp={() => { dragging.current = false; }}
+          onPointerCancel={() => { dragging.current = false; }}
+        >
+          <span className="h-1.5 w-16 rounded-full bg-muted-foreground/60" />
+        </div>
+        <section className="min-h-0 flex-1 space-y-3 overflow-auto lg:overflow-visible">
           {lineFens.length > 1 && (
             <div className="flex items-center justify-center gap-2 text-sm">
               <Button size="sm" variant="outline" onClick={() => stepTo(step - 1)}>◀</Button>
