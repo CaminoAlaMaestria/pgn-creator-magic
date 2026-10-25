@@ -134,6 +134,8 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
   const [step, setStep] = useState(0);
   const [diagrams, setDiagrams] = useState<Diagram[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [gen, setGen] = useState<{ pgn: string; notes: string } | null>(null);
+  const [genLoading, setGenLoading] = useState(false);
   const [page, setPage] = useState(book.page);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
@@ -169,6 +171,20 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error al detectar tableros");
     } finally { setScanning(false); }
+  }
+
+  async function genPgn() {
+    setGenLoading(true);
+    try {
+      const data = book.kind === "pdf" && canvas.current ? canvas.current.toDataURL("image/jpeg", 0.85) : "";
+      const prompt = `Genera el PGN de esta página del libro "${book.name}" (página ${page}) INTEGRANDO todo el texto explicativo como comentarios { } en su jugada o posición. Texto extraído de la página:\n\n${text.slice(0, 50000)}`;
+      const r = data
+        ? await convert({ data: { kind: "image", filename: `${book.name} p${page}.jpg`, data, corrections: `${correctionsPrompt(`libro:${book.name}`)}\n\n${prompt}` } })
+        : await convert({ data: { kind: "text", filename: book.name, data: prompt } });
+      setGen(r);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Error al generar el PGN");
+    } finally { setGenLoading(false); }
   }
 
   function openLine(l: string, from = fen) {
@@ -252,6 +268,28 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
             }
             setFen(f); setLineFens([]);
           }} />
+          {text.trim() && (
+            <Button variant="outline" className="w-full gap-2" disabled={genLoading} onClick={genPgn}>
+              {genLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
+              {genLoading ? "Generando PGN…" : "Generar PGN con el texto integrado"}
+            </Button>
+          )}
+          {gen && (
+            <div className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
+              <p className="font-medium">PGN de la página {page}</p>
+              <textarea readOnly value={gen.pgn} className="h-40 w-full rounded border border-input bg-background p-2 font-mono text-xs" />
+              {gen.notes && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{gen.notes}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => { navigator.clipboard.writeText(gen.pgn); toast.success("PGN copiado"); }}>Copiar</Button>
+                <Button size="sm" variant="outline" onClick={() => {
+                  const a = document.createElement("a");
+                  a.href = URL.createObjectURL(new Blob([gen.pgn], { type: "application/x-chess-pgn" }));
+                  a.download = `${book.name.replace(/\.[^.]+$/, "")}-p${page}.pgn`; a.click();
+                }}>Descargar .pgn</Button>
+                <Button size="sm" variant="ghost" onClick={() => setGen(null)}>Cerrar</Button>
+              </div>
+            </div>
+          )}
           {book.kind === "pdf" && textBox}
         </section>
       </main>

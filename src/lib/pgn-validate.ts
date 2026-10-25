@@ -33,8 +33,8 @@ export function validatePgn(pgn: string): string[] {
       const board = fen.split(" ")[0] ?? "";
       const k = (board.match(/K/g) || []).length;
       const bk = (board.match(/k/g) || []).length;
-      if (k !== 1 || bk !== 1) problems.push(`Partida ${n}: el FEN debe tener exactamente un rey de cada color.`);
-      if (!v.ok) return;
+      if (k !== 1 || bk !== 1) problems.push(`Partida ${n}: posición ilegal (no hay exactamente un rey de cada color); se mantiene tal cual.`);
+      if (!v.ok || k !== 1 || bk !== 1) return;
     }
     const chess = new Chess();
     try {
