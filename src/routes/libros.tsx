@@ -220,6 +220,24 @@ function Reader({ book, onClose }: { book: Book; onClose: () => void }) {
           <span className="h-1.5 w-16 rounded-full bg-muted-foreground/60" />
         </div>
         <section className="min-h-0 flex-1 space-y-3 overflow-auto lg:overflow-visible">
+          {book.kind === "pdf" && (
+            <Button className="w-full gap-2" disabled={scanning} onClick={scan}>
+              {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
+              {scanning ? "Leyendo los tableros de la página…" : "Detectar tableros de esta página"}
+            </Button>
+          )}
+          {diagrams.length > 0 && (
+            <div className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
+              <p className="font-medium">Tableros de la página {page}</p>
+              {diagrams.map((d, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant={fen === d.fen ? "default" : "outline"} onClick={() => { setFen(d.fen); setLineFens([]); }}>▦ {d.label}</Button>
+                  {d.moves && <button className="font-mono text-xs underline" onClick={() => openLine(d.moves, d.fen)}>{d.moves.slice(0, 60)}</button>}
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">Revisa la posición: si alguna pieza no está bien, corrígela con «Editar tablero».</p>
+            </div>
+          )}
           {lineFens.length > 1 && (
             <div className="flex items-center justify-center gap-2 text-sm">
               <Button size="sm" variant="outline" onClick={() => stepTo(step - 1)}>◀</Button>
