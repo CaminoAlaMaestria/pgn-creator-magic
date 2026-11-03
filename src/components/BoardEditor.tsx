@@ -103,6 +103,7 @@ export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLa
         <Button variant="outline" size="sm" onClick={() => { setGrid(fenToGrid("8/8/8/8/8/8/8/8")); setCastle({ K: false, Q: false, k: false, q: false }); }}>Vaciar</Button>
         <Button variant="outline" size="sm" onClick={() => setFlipped((f) => !f)}>Girar</Button>
         <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(fen); }}>Copiar FEN</Button>
+        {annotation && <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(`{${annotation}}`); }}>Copiar marcas PGN</Button>}
         <Button size="sm" disabled={!!valid} onClick={() => onInsert(fen)}>{insertLabel}</Button>
         {onInsertNew && <Button size="sm" variant="outline" disabled={!!valid} onClick={() => onInsertNew(fen)}>Como partida nueva</Button>}
       </div>
