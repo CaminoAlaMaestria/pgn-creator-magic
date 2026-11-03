@@ -79,6 +79,23 @@ export function ChessBoard({
           }),
         )}
       </div>
+      {arrows && arrows.length > 0 && (
+        <svg viewBox="0 0 8 8" className="pointer-events-none absolute inset-0 h-full w-full">
+          <defs>
+            {Object.entries(MARK_COLORS).map(([k, c]) => (
+              <marker key={k} id={`ah-${k}`} markerWidth="3" markerHeight="3" refX="1.5" refY="1.5" orient="auto" markerUnits="strokeWidth">
+                <path d="M0,0 L3,1.5 L0,3 z" fill={c} />
+              </marker>
+            ))}
+          </defs>
+          {arrows.map((a, i) => {
+            const [x1, y1] = center(a.from), [x2, y2] = center(a.to);
+            const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+            const ex = x2 - ((x2 - x1) / len) * 0.35, ey = y2 - ((y2 - y1) / len) * 0.35;
+            return <line key={i} x1={x1} y1={y1} x2={ex} y2={ey} stroke={MARK_COLORS[a.color]} strokeWidth={0.16} strokeLinecap="round" markerEnd={`url(#ah-${a.color})`} />;
+          })}
+        </svg>
+      )}
     </div>
   );
 }
