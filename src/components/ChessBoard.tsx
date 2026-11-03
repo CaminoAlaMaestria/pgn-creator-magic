@@ -16,11 +16,15 @@ export function fenToGrid(fen: string): string[][] {
   });
 }
 
+export const MARK_COLORS: Record<string, string> = { G: "rgba(34,160,70,0.8)", R: "rgba(210,40,40,0.8)", Y: "rgba(230,180,20,0.85)", B: "rgba(40,110,220,0.8)" };
+export type BoardArrow = { from: string; to: string; color: string };
+
 export function ChessBoard({
-  fen, flipped = false, style, onSquare, arrow,
+  fen, flipped = false, style, onSquare, arrow, marks, arrows,
 }: {
   fen: string; flipped?: boolean; style?: BoardStyle | undefined;
   onSquare?: ((sq: string) => void) | undefined; arrow?: string | undefined;
+  marks?: Record<string, string> | undefined; arrows?: BoardArrow[] | undefined;
 }) {
   const theme = BOARD_THEMES.find((t) => t.id === style?.theme);
   const set = style?.pieces ?? "unicode";
@@ -29,9 +33,14 @@ export function ChessBoard({
   const files = flipped ? "hgfedcba" : "abcdefgh";
   const sqName = (r: number, f: number) => files[f]! + (flipped ? r + 1 : 8 - r);
   const hl = arrow ? [arrow.slice(0, 2), arrow.slice(2, 4)] : [];
+  const center = (sq: string) => {
+    const f = sq.charCodeAt(0) - 97, r = +sq[1]!;
+    const x = flipped ? 7 - f : f, y = flipped ? r - 1 : 8 - r;
+    return [x + 0.5, y + 0.5] as const;
+  };
   return (
     <div
-      className="aspect-square w-full overflow-hidden rounded-md border-4 border-board-frame shadow-lg"
+      className="relative aspect-square w-full overflow-hidden rounded-md border-4 border-board-frame shadow-lg"
       style={theme ? { borderColor: theme.frame } : undefined}
     >
       <div className="grid h-full w-full grid-cols-8 grid-rows-8">
@@ -47,6 +56,7 @@ export function ChessBoard({
                 style={theme ? { background: light ? theme.light : theme.dark } : undefined}
               >
                 {hl.includes(sq) && <div className="absolute inset-0 bg-primary/35" />}
+                {marks?.[sq] && <div className="absolute inset-0" style={{ background: MARK_COLORS[marks[sq]!], opacity: 0.6 }} />}
                 {p && (set === "unicode" ? (
                   <span
                     className={`relative select-none leading-none text-[min(8vw,2.6rem)] ${p.startsWith("w") ? "text-piece-white [text-shadow:0_0_2px_var(--piece-black),0_0_1px_var(--piece-black)]" : "text-piece-black"}`}
