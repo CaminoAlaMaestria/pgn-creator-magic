@@ -26,18 +26,41 @@ export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLa
   const [castle, setCastle] = useState({ K: true, Q: true, k: true, q: true });
   const [ep, setEp] = useState("-");
   const [flipped, setFlipped] = useState(false);
+  const [color, setColor] = useState("G");
+  const [marks, setMarks] = useState<Record<string, string>>({});
+  const [arrows, setArrows] = useState<BoardArrow[]>([]);
+  const [arrowFrom, setArrowFrom] = useState<string | null>(null);
 
   const fen = useMemo(() => {
     const c = (Object.keys(castle) as (keyof typeof castle)[]).filter((k) => castle[k]).join("") || "-";
     return `${gridToPlacement(grid)} ${turn} ${c} ${ep} 0 1`;
   }, [grid, turn, castle, ep]);
   const valid = useMemo(() => { try { new Chess(fen); return null; } catch (e) { return e instanceof Error ? e.message : "FEN no válido"; } }, [fen]);
+  const annotation = useMemo(() => {
+    const csl = Object.entries(marks).map(([s, c]) => c + s).join(",");
+    const cal = arrows.map((a) => a.color + a.from + a.to).join(",");
+    return (csl ? `[%csl ${csl}]` : "") + (cal ? `[%cal ${cal}]` : "");
+  }, [marks, arrows]);
 
   function place(sq: string) {
+    if (tool === "mark") {
+      setMarks((m) => { const n = { ...m }; if (n[sq] === color) delete n[sq]; else n[sq] = color; return n; });
+      return;
+    }
+    if (tool === "arrow") {
+      if (!arrowFrom) { setArrowFrom(sq); return; }
+      if (arrowFrom !== sq) {
+        const from = arrowFrom;
+        setArrows((as) => as.some((a) => a.from === from && a.to === sq) ? as.filter((a) => !(a.from === from && a.to === sq)) : [...as, { from, to: sq, color }]);
+      }
+      setArrowFrom(null);
+      return;
+    }
     const f = sq.charCodeAt(0) - 97, r = 8 - +sq[1]!;
     setGrid((g) => g.map((row, ri) => row.map((c, fi) => (ri === r && fi === f ? (tool === "x" || c === tool ? "" : tool) : c))));
   }
   const set = style.pieces === "unicode" ? "cburnett" : style.pieces;
+  const shownMarks = arrowFrom ? { ...marks, [arrowFrom]: color } : marks;
 
   return (
     <div className="space-y-3">
@@ -49,7 +72,18 @@ export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLa
         )))}
         <button onClick={() => setTool("x")} className={`h-10 rounded border px-2 text-xs ${tool === "x" ? "border-primary bg-primary/20" : "border-border bg-card"}`}>Borrar</button>
       </div>
-      <div className="mx-auto max-w-[520px]"><ChessBoard fen={fen} flipped={flipped} style={style} onSquare={place} /></div>
+      <div className="flex flex-wrap items-center justify-center gap-1 text-xs">
+        <button onClick={() => { setTool("mark"); setArrowFrom(null); }} className={`h-9 rounded border px-2 ${tool === "mark" ? "border-primary bg-primary/20" : "border-border bg-card"}`}>■ Marcar casilla</button>
+        <button onClick={() => { setTool("arrow"); setArrowFrom(null); }} className={`h-9 rounded border px-2 ${tool === "arrow" ? "border-primary bg-primary/20" : "border-border bg-card"}`}>➚ Flecha</button>
+        {Object.entries(MARK_COLORS).map(([k, c]) => (
+          <button key={k} aria-label={`Color ${k}`} onClick={() => setColor(k)} className={`h-7 w-7 rounded-full border-2 ${color === k ? "border-foreground" : "border-transparent"}`} style={{ background: c }} />
+        ))}
+        {(Object.keys(marks).length > 0 || arrows.length > 0) && (
+          <button onClick={() => { setMarks({}); setArrows([]); setArrowFrom(null); }} className="h-9 rounded border border-border bg-card px-2">Quitar marcas</button>
+        )}
+      </div>
+      {tool === "arrow" && <p className="text-center text-xs text-muted-foreground">{arrowFrom ? `Origen ${arrowFrom}: toca la casilla de destino` : "Toca la casilla de origen y luego la de destino"}</p>}
+      <div className="mx-auto max-w-[520px]"><ChessBoard fen={fen} flipped={flipped} style={style} onSquare={place} marks={shownMarks} arrows={arrows} /></div>
       <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
         <select value={turn} onChange={(e) => setTurn(e.target.value as "w" | "b")} className="rounded border border-input bg-background px-2 py-1">
           <option value="w">Juegan blancas</option><option value="b">Juegan negras</option>
