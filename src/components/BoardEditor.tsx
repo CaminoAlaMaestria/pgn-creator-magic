@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import { Button } from "@/components/ui/button";
-import { ChessBoard, fenToGrid } from "@/components/ChessBoard";
+import { ChessBoard, fenToGrid, MARK_COLORS, type BoardArrow } from "@/components/ChessBoard";
 import { pieceUrl, type BoardStyle } from "@/lib/board-themes";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
