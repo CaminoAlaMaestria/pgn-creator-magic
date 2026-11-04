@@ -19,7 +19,7 @@ function gridToPlacement(g: string[][]) {
   }).join("/");
 }
 
-export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLabel = "Aplicar al tablero" }: { initialFen: string; style: BoardStyle; onInsert: (fen: string) => void; onInsertNew?: (fen: string) => void; insertLabel?: string }) {
+export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLabel = "Aplicar al tablero", initialMarks, initialArrows }: { initialFen: string; style: BoardStyle; onInsert: (fen: string, annotation: string, positionChanged: boolean) => void; onInsertNew?: (fen: string) => void; insertLabel?: string; initialMarks?: Record<string, string>; initialArrows?: BoardArrow[] }) {
   const [grid, setGrid] = useState(() => fenToGrid(initialFen));
   const [tool, setTool] = useState("wp");
   const [turn, setTurn] = useState<"w" | "b">((initialFen.split(" ")[1] as "w" | "b") ?? "w");
@@ -27,8 +27,8 @@ export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLa
   const [ep, setEp] = useState("-");
   const [flipped, setFlipped] = useState(false);
   const [color, setColor] = useState("G");
-  const [marks, setMarks] = useState<Record<string, string>>({});
-  const [arrows, setArrows] = useState<BoardArrow[]>([]);
+  const [marks, setMarks] = useState<Record<string, string>>(initialMarks ?? {});
+  const [arrows, setArrows] = useState<BoardArrow[]>(initialArrows ?? []);
   const [arrowFrom, setArrowFrom] = useState<string | null>(null);
 
   const fen = useMemo(() => {
@@ -104,7 +104,7 @@ export function BoardEditor({ initialFen, style, onInsert, onInsertNew, insertLa
         <Button variant="outline" size="sm" onClick={() => setFlipped((f) => !f)}>Girar</Button>
         <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(fen); }}>Copiar FEN</Button>
         {annotation && <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(`{${annotation}}`); }}>Copiar marcas PGN</Button>}
-        <Button size="sm" disabled={!!valid} onClick={() => onInsert(fen)}>{insertLabel}</Button>
+        <Button size="sm" disabled={!!valid} onClick={() => onInsert(fen, annotation, fen.split(" ").slice(0, 2).join(" ") !== initialFen.split(" ").slice(0, 2).join(" "))}>{insertLabel}</Button>
         {onInsertNew && <Button size="sm" variant="outline" disabled={!!valid} onClick={() => onInsertNew(fen)}>Como partida nueva</Button>}
       </div>
       <p className="break-all text-center font-mono text-xs text-muted-foreground">{fen}</p>

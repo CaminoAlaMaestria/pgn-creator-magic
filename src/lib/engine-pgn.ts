@@ -90,3 +90,38 @@ export function insertAnalysis(gameText: string, ply: number, fen: string, lines
   }
   return gameText.trimEnd() + " " + txt + " *";
 }
+
+function segment(body: string, ply: number) {
+  const moves = mainTokens(body).filter((t) => t.kind === "move");
+  const toks = mainTokens(body);
+  const start = ply > 0 ? moves[ply - 1]?.end ?? body.length : 0;
+  const nextTok = toks.find((t) => t.start >= start);
+  return { start, end: nextTok ? nextTok.start : body.length };
+}
+
+/** Square marks / arrows ([%csl]/[%cal]) stored after `ply` main-line moves. */
+export function marksAt(gameText: string, ply: number): { marks: Record<string, string>; arrows: { from: string; to: string; color: string }[] } {
+  const head = /^(\s*\[[^\]]*\]\s*)*/.exec(gameText)?.[0].length ?? 0;
+  const body = gameText.slice(head);
+  const { start, end } = segment(body, ply);
+  let seg = body.slice(start, end);
+  while (/\([^()]*\)/.test(seg)) seg = seg.replace(/\([^()]*\)/g, " ");
+  const marks: Record<string, string> = {};
+  const arrows: { from: string; to: string; color: string }[] = [];
+  for (const m of seg.matchAll(/\[%csl\s+([^\]]*)\]/g)) for (const x of m[1]!.split(",")) { const v = /^([GRYB])([a-h][1-8])$/.exec(x.trim()); if (v) marks[v[2]!] = v[1]!; }
+  for (const m of seg.matchAll(/\[%cal\s+([^\]]*)\]/g)) for (const x of m[1]!.split(",")) { const v = /^([GRYB])([a-h][1-8])([a-h][1-8])$/.exec(x.trim()); if (v) arrows.push({ color: v[1]!, from: v[2]!, to: v[3]! }); }
+  return { marks, arrows };
+}
+
+/** Replace the marks/arrows stored after `ply` main-line moves with `annotation` (may be empty). */
+export function setMarksAt(gameText: string, ply: number, annotation: string): string {
+  const head = /^(\s*\[[^\]]*\]\s*)*/.exec(gameText)?.[0].length ?? 0;
+  const body = gameText.slice(head);
+  const { start, end } = segment(body, ply);
+  let seg = body.slice(start, end).replace(/\{\s*((?:\[%c[sa]l[^\]]*\]\s*)+)\}/g, " ").replace(/\[%c[sa]l[^\]]*\]/g, "");
+  seg = seg.replace(/\{\s*\}/g, " ");
+  const ins = annotation ? ` {${annotation}} ` : " ";
+  const merged = (ins + seg.trim() + " ").replace(/\s+/g, " ");
+  const out = body.slice(0, start).replace(/\s*$/, "") + (start ? merged : merged.trimStart()) + body.slice(end).replace(/^\s*/, "");
+  return gameText.slice(0, head) + out;
+}
