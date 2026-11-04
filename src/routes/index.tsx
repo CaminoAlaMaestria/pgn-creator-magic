@@ -19,7 +19,7 @@ import { DatabasePanel } from "@/components/DatabasePanel";
 import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
 import { Pencil } from "lucide-react";
 import { OpeningTree } from "@/components/OpeningTree";
-import { insertAnalysis, type AnalysisLine } from "@/lib/engine-pgn";
+import { insertAnalysis, marksAt, setMarksAt, type AnalysisLine } from "@/lib/engine-pgn";
 import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
 
