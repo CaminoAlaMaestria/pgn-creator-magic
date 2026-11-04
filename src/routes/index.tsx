@@ -207,6 +207,11 @@ function Index() {
   const [dbPgn, setDbPgn] = useState("");
   useEffect(() => { setDbPgn(loadDatabases().map((d) => d.pgn).join("\n\n")); }, [pgn, toolTab]);
   const allPgn = [dbPgn, pgn].filter((x) => x.trim()).join("\n\n");
+  const curMarks = useMemo(() => {
+    const t = texts[gi];
+    if (!t || !game || game.error || varFen) return { marks: {}, arrows: [] };
+    try { return marksAt(t, Math.min(ply, game.fens.length - 1)); } catch { return { marks: {}, arrows: [] }; }
+  }, [texts, gi, game, ply, varFen]);
   const fen = varFen ?? game?.fens[Math.min(ply, game.fens.length - 1)] ?? new Chess().fen();
 
   function positionGame(f: string, h: Record<string, string | undefined> = {}) {
@@ -358,7 +363,17 @@ function Index() {
             <BoardEditor
               initialFen={fen}
               style={boardStyle}
-              onInsert={(f) => replaceBoard(f)}
+              initialMarks={curMarks.marks}
+              initialArrows={curMarks.arrows}
+              onInsert={(f, ann, changed) => {
+                const cur = texts[gi];
+                if (!changed && cur && game && !game.error && !varFen) {
+                  const next = setMarksAt(cur, Math.min(ply, game.fens.length - 1), ann);
+                  setPgn(pgn.replace(cur, () => next));
+                  setEditing(false);
+                  toast.success(ann ? "Marcas guardadas en esta jugada del PGN" : "Marcas quitadas");
+                } else replaceBoard(f);
+              }}
               onInsertNew={(f) => {
                 setPgn((p) => (p.trim() ? p.trim() + "\n\n" : "") + positionGame(f));
                 setGi(games.length);
@@ -367,7 +382,7 @@ function Index() {
               }}
             />
           ) : (<>
-          <div className="mx-auto max-w-[520px]"><ChessBoard fen={blind ? "8/8/8/8/8/8/8/8 w - - 0 1" : fen} flipped={flipped} style={boardStyle} arrow={best} /></div>
+          <div className="mx-auto max-w-[520px]"><ChessBoard fen={blind ? "8/8/8/8/8/8/8/8 w - - 0 1" : fen} flipped={flipped} style={boardStyle} arrow={best} marks={curMarks.marks} arrows={curMarks.arrows} /></div>
 
           <div className="flex justify-center gap-2">
             <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly(0); }}><ChevronsLeft className="h-4 w-4" /></Button>
