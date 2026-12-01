@@ -13,6 +13,7 @@ import { correctionsPrompt, recordCorrection } from "@/lib/fen-learning";
 import { mainLineAnnotations, normalizePgnAnnotations } from "@/lib/pgn-annotations";
 import { formatTime, parseMoveTree, type MoveNode } from "@/lib/pgn-tree";
 import { HandwritingProfiles, type HandwritingProfile } from "@/components/HandwritingProfiles";
+import { loadExamples, saveExamples, referenceExample, validateExample, MAX_EXAMPLES_PER_PROFILE, type HandwritingExample } from "@/lib/handwriting-examples";
 import { BoardEditor } from "@/components/BoardEditor";
 import { EnginePanel } from "@/components/EnginePanel";
 import { DatabasePanel } from "@/components/DatabasePanel";
@@ -22,7 +23,7 @@ import { OpeningTree } from "@/components/OpeningTree";
 import { insertAnalysis, marksAt, setMarksAt, type AnalysisLine } from "@/lib/engine-pgn";
 import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
-import { playUntilError, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
+import { playUntilError, mainMoveTokens, suggestMoves, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
@@ -140,6 +141,33 @@ function Index() {
   const [scoresheet, setScoresheet] = useState(false);
   const [profileId, setProfileId] = useState("");
   const [profiles, setProfiles] = useState<HandwritingProfile[]>([]);
+  const [examples, setExamples] = useState<HandwritingExample[]>([]);
+  const [useExamples, setUseExamples] = useState(true);
+  const [pendingExample, setPendingExample] = useState<{ image: string; filename: string } | null>(null);
+  const [reviewed, setReviewed] = useState(false);
+  const [referenceEnabled, setReferenceEnabled] = useState(true);
+  const [repairAt, setRepairAt] = useState<number | null>(null);
+  useEffect(() => { setReviewed(false); setRepairAt(null); }, [pgn]);
+  useEffect(() => { loadExamples().then(setExamples).catch(() => toast.error("No se pudieron leer los ejemplos de letra guardados.")); }, []);
+  async function updateExamples(next: HandwritingExample[]) {
+    await saveExamples(next);
+    setExamples(next);
+  }
+  async function saveReviewedExample() {
+    if (!pendingExample || !profileId || !reviewed) return;
+    if (texts.length !== 1) { toast.error("Para guardar un ejemplo, deja solo la partida correspondiente a la foto."); return; }
+    const error = validateExample(texts[0] ?? "");
+    if (error) { toast.error(error); return; }
+    if (examples.filter((e) => e.profileId === profileId).length >= MAX_EXAMPLES_PER_PROFILE) {
+      toast.error(`El perfil ya tiene ${MAX_EXAMPLES_PER_PROFILE} ejemplos; borra uno antes de añadir otro.`); return;
+    }
+    const example: HandwritingExample = { id: crypto.randomUUID(), profileId, image: pendingExample.image, pgn: texts[0]!, createdAt: Date.now(), useAsReference: referenceEnabled };
+    try {
+      await updateExamples([...examples, example]);
+      setPendingExample(null); setReviewed(false);
+      toast.success("Ejemplo guardado en este dispositivo");
+    } catch { toast.error("No se pudo guardar el ejemplo en este dispositivo."); }
+  }
   const inputRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [best, setBest] = useState<string | undefined>(undefined);
@@ -173,6 +201,7 @@ function Index() {
 
   async function handleFile(file: File) {
     setBusy(true);
+    setPendingExample(null); setReviewed(false);
     setFileName(file.name);
     setPreview(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
     try {
@@ -180,7 +209,14 @@ function Index() {
       const payload = await fileToPayload(file);
       if (payload.kind === "text" && !payload.data.trim()) throw new Error("El documento no contiene texto.");
       const profile = profiles.find((p) => p.id === profileId);
-      const r = await convert({ data: { ...payload, existing: pgn, scoresheet, corrections: correctionsPrompt("documentos"), ...(scoresheet && profile ? { handwriting: { name: profile.name, image: profile.image, transcription: profile.transcription } } : {}) } });
+      let example = scoresheet && useExamples && profile ? referenceExample(examples, profile.id) : undefined;
+      if (example && payload.data.length + example.image.length + (profile?.image.length ?? 0) > 17_000_000) {
+        toast.info("Las imágenes son demasiado grandes para añadir el ejemplo de referencia; se enviará solo la planilla y la muestra de letra.");
+        example = undefined;
+      }
+      const r = await convert({ data: { ...payload, existing: pgn, scoresheet, corrections: correctionsPrompt("documentos"), ...(scoresheet && profile ? { handwriting: { name: profile.name, image: profile.image, transcription: profile.transcription } } : {}), ...(example ? { handwritingExample: { image: example.image, pgn: example.pgn } } : {}) } });
+      if (scoresheet && payload.kind === "image" && !pgn.trim()) setPendingExample({ image: payload.data, filename: file.name });
+      else if (scoresheet && pgn.trim()) toast.info("Para guardar la planilla como ejemplo, conviértela en un PGN nuevo, sin contenido previo.");
       for (const m of r.pgn.matchAll(/\[FEN "([^"]+)"\]/g)) aiFens.current.add(m[1]!);
       setPgn(r.pgn.trim());
       setNotes(r.notes);
@@ -275,7 +311,7 @@ function Index() {
                 disabled={busy}
                 onClick={() => {
                   if (!confirm("¿Empezar un PGN nuevo? Se borrará el actual (descárgalo antes si lo necesitas).")) return;
-                  setPgn(""); setNotes(""); setFileName(""); setPreview(null); setGi(0);
+                  setPgn(""); setNotes(""); setFileName(""); setPreview(null); setPendingExample(null); setGi(0);
                 }}
                 className="gap-2"
               ><FilePlus className="h-4 w-4" />Nuevo PGN</Button>
@@ -320,7 +356,28 @@ function Index() {
             )}
           </div>
 
-          <HandwritingProfiles scoresheet={scoresheet} onScoresheet={setScoresheet} selectedId={profileId} onSelect={setProfileId} onProfiles={setProfiles} />
+          <HandwritingProfiles scoresheet={scoresheet} onScoresheet={setScoresheet} selectedId={profileId} onSelect={setProfileId} onProfiles={setProfiles} profiles={profiles} onDelete={async (id) => updateExamples(examples.filter((e) => e.profileId !== id))} />
+          {scoresheet && profileId && <div className="space-y-2 rounded-xl border border-border bg-card p-4 text-sm">
+            <label className="flex items-start gap-2"><input type="checkbox" checked={useExamples} onChange={(e) => setUseExamples(e.target.checked)} className="mt-1 accent-primary" />
+              <span>Usar el ejemplo corregido más reciente del perfil como contexto en futuras conversiones. La imagen y su PGN se enviarán al servicio de IA junto con la nueva planilla.</span>
+            </label>
+            <p className="text-xs text-muted-foreground">Se guardan en este dispositivo. Son ejemplos de contexto; no entrenan el modelo ni garantizan aciertos. Puedes reservar ejemplos para pruebas o borrarlos.</p>
+            {examples.filter((e) => e.profileId === profileId).map((e) => <div key={e.id} className="flex flex-wrap items-center gap-2 rounded border p-2 text-xs">
+              <span>Ejemplo {new Date(e.createdAt).toLocaleDateString()} {e.useAsReference ? "· referencia" : "· reservado para pruebas"}</span>
+              <Button size="sm" variant="outline" onClick={async () => { try { await updateExamples(examples.map((x) => x.id === e.id ? { ...x, useAsReference: !x.useAsReference } : x)); } catch { toast.error("No se pudo actualizar el ejemplo."); } }}>{e.useAsReference ? "Reservar para pruebas" : "Usar como referencia"}</Button>
+              <Button size="sm" variant="ghost" onClick={async () => { if (!confirm("¿Borrar este ejemplo guardado?")) return; try { await updateExamples(examples.filter((x) => x.id !== e.id)); } catch { toast.error("No se pudo borrar el ejemplo."); } }}>Borrar</Button>
+            </div>)}
+          </div>}
+
+          {pendingExample && <div className="space-y-3 rounded-xl border border-primary/40 bg-card p-4 text-sm">
+            <h3 className="font-semibold">¿Ayudar a mejorar futuras lecturas?</h3>
+            <p>Revisa y corrige la partida de «{pendingExample.filename}» en el editor. Puedes guardar la foto y el PGN corregido como ejemplo para tu perfil. Guardarlo es opcional: comprobar que las jugadas son legales no garantiza que estén bien leídas.</p>
+            {!profileId && <p className="text-muted-foreground">Selecciona o crea un perfil de letra arriba para guardar el ejemplo.</p>}
+            <label className="flex items-start gap-2"><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} className="mt-1 accent-primary" />He comparado el PGN con la planilla y corregido los errores.</label>
+            <label className="flex items-start gap-2"><input type="checkbox" checked={referenceEnabled} onChange={(e) => setReferenceEnabled(e.target.checked)} className="mt-1 accent-primary" />Permitir usar este ejemplo como referencia en futuras conversiones. Si lo desmarcas, quedará reservado para pruebas.</label>
+            <p className="text-xs text-muted-foreground">Se guarda en este navegador. Cuando se use como referencia, la foto y el PGN se enviarán al servicio de IA. Esto no entrena el modelo.</p>
+            <div className="flex gap-2"><Button size="sm" disabled={!profileId || !reviewed} onClick={saveReviewedExample}>Guardar ejemplo revisado</Button><Button size="sm" variant="ghost" onClick={() => setPendingExample(null)}>Ahora no</Button></div>
+          </div>}
 
           {preview && <img src={preview} alt="Captura subida" className="max-h-64 w-full rounded-lg border border-border object-contain" />}
 
@@ -408,22 +465,28 @@ function Index() {
           {game?.error && (game.repair ? (
             <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
               <p className="text-destructive">
-                Jugada ilegal en la {Math.floor(game.sans.length / 2) + 1}{game.sans.length % 2 ? "..." : "."} «{game.repair.written}». Puedes reproducir la partida hasta la jugada anterior. Arreglos posibles:
+                Jugada ilegal en la {Math.floor(game.sans.length / 2) + 1}{game.sans.length % 2 ? "..." : "."} «{game.repair.written}». Una jugada anterior también puede estar mal leída aunque sea legal. Compáralas con la planilla.
               </p>
-              <div className="flex flex-wrap gap-2">
-                {game.repair.suggestions.map((s) => (
-                  <Button key={s.san} size="sm" variant="secondary" onClick={() => {
-                    const cur = texts[gi]; const tok = game.repair!.token;
-                    if (!cur) return;
-                    const fixed = cur.slice(0, tok.start) + s.san + cur.slice(tok.end);
-                    setPgn((p) => p.replace(cur, fixed));
-                    toast.success(`Cambiado «${game.repair!.written}» por ${s.san}`);
-                  }}>
-                    {s.san} · {s.pct}%
-                  </Button>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">También puedes corregirla a mano en el editor (marcada en rojo).</p>
+              <label className="block text-xs">Jugada a revisar
+                <select value={repairAt ?? game.sans.length} onChange={(e) => setRepairAt(Number(e.target.value))} className="ml-2 max-w-full rounded border bg-background p-1 text-foreground">
+                  {mainMoveTokens(texts[gi] ?? "").slice(0, game.sans.length + 1).map((t, i) => <option key={t.start} value={i}>{Math.floor(i / 2) + 1}{i % 2 ? "..." : "."} {t.san}{i === game.sans.length ? " (ilegal)" : ""}</option>)}
+                </select>
+              </label>
+              {(() => {
+                const cur = texts[gi] ?? "";
+                const tokens = mainMoveTokens(cur);
+                const index = Math.min(repairAt ?? game.sans.length, game.sans.length);
+                const tok = tokens[index];
+                const before = game.fens[index];
+                if (!tok || !before) return null;
+                const options = suggestMoves(before, tok.san, tokens.slice(index + 1).map((t) => t.san), 5).filter((x) => x.san !== tok.san);
+                return <div className="flex flex-wrap gap-2">{options.map((s) => <Button key={s.san} size="sm" variant="secondary" onClick={() => {
+                  const fixed = cur.slice(0, tok.start) + s.san + cur.slice(tok.end);
+                  setPgn((p) => p.replace(cur, () => fixed)); setRepairAt(null);
+                  toast.success(`Cambiado «${tok.san}» por ${s.san}. Comprueba la planilla.`);
+                }}>{s.san}</Button>)}</div>;
+              })()}
+              <p className="text-xs text-muted-foreground">Sugerencias orientativas por parecido y legalidad; no se basan en la imagen ni son probabilidades. Puedes editar cualquier jugada a mano.</p>
             </div>
           ) : (
             <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">

@@ -5,10 +5,11 @@ import { Button } from "@/components/ui/button";
 
 export type HandwritingProfile = { id: string; name: string; image: string; transcription: string };
 
-const KEY = "pgn-scribe-handwriting-profiles";
+export const HANDWRITING_PROFILES_KEY = "pgn-scribe-handwriting-profiles";
+const KEY = HANDWRITING_PROFILES_KEY;
 
 const STANDARD = "a b c d e f g h\n1 2 3 4 5 6 7 8\nTorre Caballo Alfil Dama Rey";
-const STANDARD_TRANSCRIPTION = `MUESTRA ESTÁNDAR. La imagen contiene, en este orden:\nLínea 1 (columnas): a b c d e f g h\nLínea 2 (filas): 1 2 3 4 5 6 7 8\nLínea 3 (piezas, de izquierda a derecha): Torre (T=R), Caballo (C=N), Alfil (A=B), Dama (D=Q), Rey (R=K)`;
+const STANDARD_TRANSCRIPTION = `MUESTRA ESTÁNDAR. La imagen contiene, en este orden:\nLínea 1 (columnas): a b c d e f g h\nLínea 2 (filas): 1 2 3 4 5 6 7 8\nLas palabras visibles nombran las piezas; identifica cada palabra por su escritura sin asumir el orden. En notación española: Torre T=R, Caballo C=N, Alfil A=B, Dama D=Q y Rey R=K`;
 
 export function loadProfiles(): HandwritingProfile[] {
   try { return JSON.parse(localStorage.getItem(KEY) ?? "[]"); } catch { return []; }
@@ -31,21 +32,22 @@ type Props = {
   selectedId: string;
   onSelect: (id: string) => void;
   onProfiles: (p: HandwritingProfile[]) => void;
+  profiles: HandwritingProfile[];
+  onDelete: (id: string) => Promise<void>;
 };
 
-export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSelect, onProfiles }: Props) {
-  const [profiles, setProfiles] = useState<HandwritingProfile[]>([]);
+export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSelect, onProfiles, profiles, onDelete }: Props) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [image, setImage] = useState("");
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"std" | "sheet">("std");
 
-  useEffect(() => { const p = loadProfiles(); setProfiles(p); onProfiles(p); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const p = loadProfiles(); onProfiles(p); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function persist(p: HandwritingProfile[]) {
     try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { toast.error("No hay espacio para guardar más muestras."); return false; }
-    setProfiles(p); onProfiles(p); return true;
+    onProfiles(p); return true;
   }
 
   function save() {
@@ -70,9 +72,10 @@ export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSe
             </select>
             <Button size="sm" variant="outline" onClick={() => setOpen((o) => !o)} className="gap-1"><Plus className="h-4 w-4" />Nuevo perfil</Button>
             {selectedId && (
-              <Button size="icon" variant="ghost" title="Borrar perfil" onClick={() => {
-                if (!confirm("¿Borrar este perfil de letra?")) return;
-                persist(profiles.filter((p) => p.id !== selectedId)); onSelect("");
+              <Button size="icon" variant="ghost" title="Borrar perfil" onClick={async () => {
+                if (!confirm("¿Borrar este perfil y sus ejemplos guardados en este dispositivo?")) return;
+                try { await onDelete(selectedId); } catch { toast.error("No se pudieron borrar los ejemplos. El perfil se conserva."); return; }
+                if (persist(profiles.filter((p) => p.id !== selectedId))) onSelect("");
               }}><Trash2 className="h-4 w-4" /></Button>
             )}
           </div>

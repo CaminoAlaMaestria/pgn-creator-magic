@@ -21,9 +21,9 @@ function Privacy() {
       <h1 className="font-display text-3xl font-semibold">Política de privacidad</h1>
       <p className="text-muted-foreground">Última actualización: 20 de octubre de 2026</p>
       <h2 className="font-display text-xl">1. Datos que guardamos</h2>
-      <p>PGN Scribe no requiere cuenta. Tus partidas, bases PGN, libros, perfiles de caligrafía, ajustes y progreso del Duelo de leyendas se guardan únicamente en tu dispositivo (almacenamiento local del navegador). No los recibimos ni los vendemos.</p>
+      <p>PGN Scribe no requiere cuenta. Tus partidas, bases PGN, libros, perfiles de caligrafía, ajustes y progreso del Duelo de leyendas se guardan únicamente en tu dispositivo (almacenamiento local del navegador). Los ejemplos de planillas revisadas se guardan también en este dispositivo. No sincronizamos estos datos entre dispositivos.</p>
       <h2 className="font-display text-xl">2. Funciones con inteligencia artificial</h2>
-      <p>Solo cuando tú lo pides (convertir fotos, planillas o textos a PGN, o detectar diagramas en libros), el archivo o imagen elegido se envía al servicio de IA de Google Gemini para procesarlo. No se guarda en nuestros servidores. Consulta la política de Google en policies.google.com/privacy.</p>
+      <p>Cuando solicitas una conversión, el archivo o imagen se envía al servicio de IA configurado. Si seleccionas un perfil, su muestra de letra y texto de contexto también se envían; si activas los ejemplos, se envía además el ejemplo corregido más reciente habilitado para referencia. Puedes desactivar su uso, reservarlos para pruebas o borrarlos desde la app. El tratamiento y la conservación por el proveedor dependen de su política de privacidad y configuración.</p>
       <h2 className="font-display text-xl">3. Servicios externos</h2>
       <p>La app descarga el motor de análisis y las fuentes tipográficas desde servidores públicos de contenido. Estos servicios pueden registrar tu dirección IP como cualquier petición web.</p>
       <h2 className="font-display text-xl">4. Publicidad y rastreo</h2>
@@ -31,7 +31,7 @@ function Privacy() {
       <h2 className="font-display text-xl">5. Menores</h2>
       <p>La app es apta para todas las edades y no recoge datos personales de menores.</p>
       <h2 className="font-display text-xl">6. Borrar tus datos</h2>
-      <p>Puedes borrar libros y bases desde la app, o eliminar todos los datos borrando los datos del sitio en tu navegador o desinstalando la app.</p>
+      <p>Puedes borrar ejemplos y perfiles de escritura, libros y bases desde la app, o eliminar todos los datos borrando los datos del sitio en tu navegador o desinstalando la app.</p>
       <h2 className="font-display text-xl">7. Contacto</h2>
       <p>Para cualquier duda sobre privacidad, contacta con el desarrollador a través de la ficha de la app en la tienda.</p>
     </main>
