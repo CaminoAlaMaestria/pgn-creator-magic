@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, FilePlus, FileUp, Loader2, RefreshCw, ClipboardPaste } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, FilePlus, FileUp, Loader2, RefreshCw, ClipboardPaste, Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PgnEditor, locatePgnError } from "@/components/PgnEditor";
 import { ChessBoard } from "@/components/ChessBoard";
@@ -302,6 +302,10 @@ function Index() {
                 <FileUp className="h-10 w-10 text-primary" />
                 <p className="font-display text-xl">{pgn.trim() ? "Añade más contenido a este PGN" : "Sube un documento o captura"}</p>
                 <p className="text-sm text-muted-foreground">PDF, Word (.docx), TXT o imagen. Arrastra aquí o haz clic.</p>
+                <label onClick={(e) => e.stopPropagation()} className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                  <Camera className="h-4 w-4" />Hacer foto con la cámara
+                  <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }} />
+                </label>
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><ClipboardPaste className="h-3.5 w-3.5" />También puedes pegar una captura con Ctrl+V</p>
               </div>
             )}

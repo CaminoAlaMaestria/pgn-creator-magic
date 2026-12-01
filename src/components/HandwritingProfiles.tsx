@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Trash2, Plus } from "lucide-react";
+import { Trash2, Plus, Camera, ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export type HandwritingProfile = { id: string; name: string; image: string; transcription: string };
@@ -91,7 +91,16 @@ export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSe
                 <p className="text-xs text-muted-foreground">Sube una foto de una planilla y escribe exactamente qué pone.</p>
               )}
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre (ej. Mi letra)" className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm" />
-              <input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setImage(await shrink(f)); }} className="text-sm" />
+              <div className="grid grid-cols-2 gap-2">
+                <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-input bg-background px-2 py-2 text-sm hover:bg-accent">
+                  <Camera className="h-4 w-4 shrink-0" />Hacer foto
+                  <input type="file" accept="image/*" capture="environment" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setImage(await shrink(f)); e.target.value = ""; }} />
+                </label>
+                <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-input bg-background px-2 py-2 text-sm hover:bg-accent">
+                  <ImageIcon className="h-4 w-4 shrink-0" />Galería
+                  <input type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setImage(await shrink(f)); e.target.value = ""; }} />
+                </label>
+              </div>
               {image && <img src={image} alt="Muestra de letra" className="max-h-40 rounded border border-border object-contain" />}
               {mode === "sheet" && <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="Transcripción correcta, ej.: 1. e4 c5 2. Cf3 d6 …" className="w-full rounded-md border border-input bg-background px-2 py-1.5 font-mono text-sm" />}
               <Button size="sm" onClick={save}>Guardar perfil</Button>
