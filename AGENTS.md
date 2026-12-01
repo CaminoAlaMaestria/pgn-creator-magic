@@ -14,3 +14,4 @@
 - Keep the book library at the dedicated `/libros` route with books stored in browser IndexedDB, reusing the shared AnalysisBoard (styles, editor, engine) so it matches the PGN screen.
 - Offline support uses public/sw.js registered from __root only outside preview/iframes, so the editor preview never serves stale cached code.
 - Large uploaded PGN bases (master base) live in IndexedDB via src/lib/kv-store.ts, because localStorage is too small.
+- Illegal moves in a game: replay up to the previous move and offer ranked fixes from src/lib/pgn-repair.ts (string similarity + lookahead legality), so users can fix with one tap or by hand.

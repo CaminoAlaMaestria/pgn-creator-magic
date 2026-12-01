@@ -126,7 +126,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
       let problems = validatePgn(result.pgn);
       // Positions without kings are kept on purpose (only warned), so they don't trigger re-reads.
       const retryable = (p: string[]) => p.filter((x) => !x.includes("rey de cada color") && !/king|rey/i.test(x));
-      for (let attempt = 0; attempt < 2 && retryable(problems).length; attempt++) {
+      for (let attempt = 0; attempt < 1 && retryable(problems).length; attempt++) {
         let retry: { pgn: string; notes: string };
         try {
           retry = await callGemini([

@@ -22,6 +22,7 @@ import { OpeningTree } from "@/components/OpeningTree";
 import { insertAnalysis, marksAt, setMarksAt, type AnalysisLine } from "@/lib/engine-pgn";
 import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
+import { playUntilError, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
@@ -65,7 +66,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Game = { headers: Record<string, string | undefined>; fens: string[]; sans: string[]; error?: string };
+type Game = { headers: Record<string, string | undefined>; fens: string[]; sans: string[]; error?: string; repair?: { token: MoveTok; written: string; suggestions: Suggestion[] } };
 
 function splitGames(pgn: string): string[] {
   return pgn
@@ -93,7 +94,13 @@ function parseGame(text: string): Game {
     if (headers["FEN"]) {
       try { fen = new Chess(headers["FEN"]).fen(); } catch {}
     }
-    return { headers, fens: [fen], sans: [], error: e instanceof Error ? e.message : String(e) };
+    const error = e instanceof Error ? e.message : String(e);
+    try {
+      const r = playUntilError(text, fen);
+      if (r.errorIndex !== undefined && r.token)
+        return { headers, fens: r.fens, sans: r.sans, error, repair: { token: r.token, written: r.written!, suggestions: r.suggestions! } };
+    } catch {}
+    return { headers, fens: [fen], sans: [], error };
   }
 }
 
@@ -155,6 +162,8 @@ function Index() {
       if (start < 0) return [];
       offset = start + text.length;
       const error = games[index]?.error;
+      const tok = games[index]?.repair?.token;
+      if (tok) return [{ start: start + tok.start, end: start + tok.end }];
       return error ? locatePgnError(text, error).map((range) => ({ start: start + range.start, end: start + range.end })) : [];
     });
   }, [pgn, texts, games]);
@@ -396,11 +405,31 @@ function Index() {
             <Button variant="outline" size="icon" onClick={() => setFlipped((f) => !f)} title="Girar tablero"><RefreshCw className="h-4 w-4" /></Button>
           </div>
 
-          {game?.error && (
+          {game?.error && (game.repair ? (
+            <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+              <p className="text-destructive">
+                Jugada ilegal en la {Math.floor(game.sans.length / 2) + 1}{game.sans.length % 2 ? "..." : "."} «{game.repair.written}». Puedes reproducir la partida hasta la jugada anterior. Arreglos posibles:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {game.repair.suggestions.map((s) => (
+                  <Button key={s.san} size="sm" variant="secondary" onClick={() => {
+                    const cur = texts[gi]; const tok = game.repair!.token;
+                    if (!cur) return;
+                    const fixed = cur.slice(0, tok.start) + s.san + cur.slice(tok.end);
+                    setPgn((p) => p.replace(cur, fixed));
+                    toast.success(`Cambiado «${game.repair!.written}» por ${s.san}`);
+                  }}>
+                    {s.san} · {s.pct}%
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">También puedes corregirla a mano en el editor (marcada en rojo).</p>
+            </div>
+          ) : (
             <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               Esta partida tiene un error de formato o jugada ilegal: {game.error}. Corrígelo en el editor.
             </p>
-          )}
+          ))}
 
           {tree && tree.length > 0 ? (
             <div className="max-h-80 overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-sm leading-7">
