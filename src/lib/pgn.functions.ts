@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { validatePgn } from "./pgn-validate";
+import { mainMoveTokens, playUntilError } from "./pgn-repair";
 
 type Input = {
   kind: "pdf" | "image" | "text";
@@ -8,6 +9,7 @@ type Input = {
   scoresheet?: boolean;
   handwriting?: { name: string; image: string; transcription: string };
   corrections?: string;
+  handwritingExample?: { image: string; pgn: string };
   data: string; // base64 (pdf), data URL (image) or plain text
 };
 
@@ -38,7 +40,9 @@ Reglas:
 - Si una posición es atípica o ilegal (p. ej. sin reyes, problemas de composición), CONSÉRVALA tal cual en el PGN, no inventes ni añadas piezas, y avísalo en "notes".
 - En "notes" explica brevemente (en español) dudas o partes ilegibles.`;
 
-const SCORESHEET = `El contenido es una PLANILLA DE PARTIDA ESCRITA A MANO. Lee cada casilla de jugada en orden (columna blancas / negras). Las planillas suelen estar en notación española (R=K, D=Q, T=R, A=B, C=N, peón sin letra): conviértela a SAN inglés. Si un trazo es ambiguo, elige la jugada LEGAL en esa posición que mejor encaje con lo escrito y menciónalo en "notes". Lee también los nombres de jugadores, evento, fecha, ronda y resultado de la cabecera de la planilla, y los tiempos anotados junto a las jugadas.`;
+const SCORESHEET = `El contenido principal es una PLANILLA DE PARTIDA ESCRITA A MANO. No lo confundas con imágenes de referencia. Primero, en un borrador (campo "analysis" cuando esté disponible), lee cada fila y casilla literalmente en orden, separando blancas y negras; anota los trazos dudosos y posibles lecturas, sin inventar. A continuación, convierte la lectura a PGN SAN inglés verificando secuencialmente las jugadas. Notación española: R=K, D=Q, T=R, A=B, C=N. Si una jugada es ilegal, revisa también las jugadas PREVIAS que puedan ser lecturas equivocadas aunque sean legales; vuelve a mirar las casillas correspondientes. La legalidad por sí sola no demuestra la lectura correcta. No cambies libremente una jugada para que encaje. Si hay dudas, indícalas con el número de jugada y alternativas en "notes"; no inventes porcentajes. Conserva la lectura más fiel a la imagen, aunque deba revisarla el usuario. Lee cabecera, resultado y tiempos solo cuando sean visibles.`;
+
+const SCORESHEET_SYSTEM = `Eres experto en ajedrez y transcripción fiel de planillas manuscritas a PGN. Devuelve un PGN importable con etiquetas Event, Site, Date (YYYY.MM.DD), Round, White, Black y Result, usando ? cuando falte información. Usa notación SAN inglesa y termina con el resultado visible o *. Conserva comentarios y tiempos solo cuando sean legibles: [%clk H:MM:SS] para tiempo restante o [%emt H:MM:SS] para tiempo consumido. No inventes datos. Explica en español las lecturas dudosas y sus alternativas en notes; si no se puede resolver, conserva la incertidumbre para revisión humana. La imagen de la planilla es la fuente principal; los ejemplos previos son solo contexto de escritura.`;
 
 export const convertToPgn = createServerFn({ method: "POST" })
   .validator((d: Input) => {
@@ -52,10 +56,20 @@ export const convertToPgn = createServerFn({ method: "POST" })
     const content: unknown[] = [];
     if (data.scoresheet) content.push({ type: "input_text", text: SCORESHEET });
     if (data.scoresheet && data.handwriting?.image) {
+      const transcription = data.handwriting.transcription.startsWith("MUESTRA ESTÁNDAR.")
+        ? data.handwriting.transcription.replace(/Línea 3 \(piezas, de izquierda a derecha\):[^\\\n]*/i, "Las palabras visibles nombran piezas; no supongas su orden. Torre T=R, Caballo C=N, Alfil A=B, Dama D=Q, Rey R=K")
+        : data.handwriting.transcription;
       content.push(
         { type: "input_text", text: `MUESTRA DE REFERENCIA de la letra de "${data.handwriting.name}". Estudia cómo escribe cada letra y número comparando la imagen con su transcripción correcta, y aplica ese conocimiento al leer la planilla.` },
         { type: "input_image", image_url: data.handwriting.image },
-        { type: "input_text", text: `Transcripción correcta de la muestra:\n${data.handwriting.transcription.slice(0, 5000)}` },
+        { type: "input_text", text: `Transcripción correcta de la muestra:\n${transcription.slice(0, 5000)}` },
+      );
+    }
+    if (data.scoresheet && data.handwritingExample?.image && data.handwritingExample.pgn) {
+      content.push(
+        { type: "input_text", text: "EJEMPLO DE REFERENCIA: esta es una planilla anterior del perfil seleccionado, no la planilla a convertir. Compara la escritura de sus casillas con el PGN corregido. No copies sus jugadas, nombres ni resultado a la partida nueva." },
+        { type: "input_image", image_url: data.handwritingExample.image },
+        { type: "input_text", text: `PGN revisado por el usuario para el ejemplo anterior:\n${data.handwritingExample.pgn.slice(0, 20000)}` },
       );
     }
     if (data.corrections?.trim()) content.push({ type: "input_text", text: data.corrections.slice(0, 6000) });
@@ -81,14 +95,14 @@ export const convertToPgn = createServerFn({ method: "POST" })
       });
       const callGemini = async (extra: { text: string }[]) => {
       const body = JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
+        systemInstruction: { parts: [{ text: data.scoresheet ? SCORESHEET_SYSTEM : SYSTEM }] },
         contents: [{ role: "user", parts: [...parts, ...extra] }],
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT",
             properties: {
-              analysis: { type: "STRING", description: "Borrador previo: para cada diagrama, lista fila 8 a 1 TODAS las casillas a-h (p.ej. 'Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1'); después verifica columna a a h, de 8 a 1 (p.ej. 'Columna g: g8=k g7=p ... g1=K') y confirma que coincide con las filas; turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas (y los mates #) son correctos desde ese FEN." },
+              analysis: { type: "STRING", description: data.scoresheet ? "Lee literalmente cada casilla de la planilla por número y color, identifica dudas y verifica la secuencia. No inventes lecturas." : "Borrador previo: para cada diagrama, lista fila 8 a 1 TODAS las casillas a-h (p.ej. 'Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1'); después verifica columna a a h, de 8 a 1 (p.ej. 'Columna g: g8=k g7=p ... g1=K') y confirma que coincide con las filas; turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas (y los mates #) son correctos desde ese FEN." },
               pgn: { type: "STRING" },
               notes: { type: "STRING" },
             },
@@ -131,14 +145,15 @@ export const convertToPgn = createServerFn({ method: "POST" })
         try {
           retry = await callGemini([
             {
-              text: `Tu respuesta anterior tenía errores comprobados por un motor de ajedrez:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a mirar la imagen casilla por casilla: primero por filas (8 a 1, columnas a-h de izquierda a derecha) y después por columnas (a a h, filas 8 a 1), comprobando que ambos escaneos coinciden. Corrige el FEN y/o las jugadas. Devuelve el PGN completo corregido.`,
+              text: data.scoresheet ? `Tu lectura anterior tiene errores de legalidad:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a leer la planilla original por filas. Localiza la primera jugada ilegal y revisa también las anteriores, incluso las legales, contrastándolas con sus casillas. No ajustes jugadas sin apoyo visual. Señala en notes las dudas y alternativas. Devuelve el PGN completo.` : `Tu respuesta anterior tenía errores comprobados por un motor de ajedrez:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a mirar la imagen casilla por casilla: primero por filas (8 a 1, columnas a-h de izquierda a derecha) y después por columnas (a a h, filas 8 a 1), comprobando que ambos escaneos coinciden. Corrige el FEN y/o las jugadas. Devuelve el PGN completo corregido.`,
             },
           ]);
         } catch {
           break;
         }
         const p2 = validatePgn(retry.pgn);
-        if (p2.length <= problems.length) {
+        const prefix = (pgn: string) => { try { return playUntilError(pgn).sans.length; } catch { return 0; } };
+        if (data.scoresheet ? (mainMoveTokens(retry.pgn).length >= mainMoveTokens(result.pgn).length && (p2.length === 0 || (problems.length > 0 && prefix(retry.pgn) > prefix(result.pgn)))) : p2.length <= problems.length) {
           result = retry;
           problems = p2;
         }
@@ -160,7 +175,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
         stream: true,
         store: false,
         reasoning: { effort: "medium" },
-        instructions: SYSTEM,
+        instructions: data.scoresheet ? SCORESHEET_SYSTEM : SYSTEM,
         input: [{ role: "user", content }],
         text: {
           format: {
@@ -219,5 +234,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
     if (failure) throw new Error(failure);
     if (!out.trim()) throw new Error("No se obtuvo respuesta. Prueba con otro archivo.");
     const parsed = JSON.parse(out) as { pgn: string; notes: string };
+    const problems = validatePgn(parsed.pgn);
+    if (problems.length) parsed.notes = `${parsed.notes}\n\n⚠ Comprobación automática: ${problems.join(" ")}`.trim();
     return parsed;
   });
