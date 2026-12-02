@@ -11,9 +11,10 @@ export const BOARD_THEMES: BoardTheme[] = [
 export const PIECE_SETS: { id: string; name: string }[] = [
   { id: "cburnett", name: "Cburnett (Lichess)" },
   { id: "merida", name: "Merida" },
-  { id: "alpha", name: "Alpha" },
-  { id: "staunty", name: "Staunton" },
-  { id: "california", name: "California" },
+  { id: "chessnut", name: "Chessnut" },
+  { id: "fantasy", name: "Fantasy" },
+  { id: "rhosgfx", name: "Rhosgfx" },
+  { id: "papercut", name: "Papercut" },
   { id: "unicode", name: "Unicode clásico" },
 ];
 
@@ -25,6 +26,11 @@ export function pieceUrl(set: string, piece: string) {
 const KEY = "pgn-scribe-board-style";
 export type BoardStyle = { theme: string; pieces: string };
 export function loadBoardStyle(): BoardStyle {
-  try { return { theme: "wood", pieces: "cburnett", ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return { theme: "wood", pieces: "cburnett" }; }
+  try {
+    const s: BoardStyle = { theme: "wood", pieces: "cburnett", ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    // Sets removed for licensing reasons fall back to the default.
+    if (!PIECE_SETS.some((p) => p.id === s.pieces)) s.pieces = "cburnett";
+    return s;
+  } catch { return { theme: "wood", pieces: "cburnett" }; }
 }
 export function saveBoardStyle(s: BoardStyle) { localStorage.setItem(KEY, JSON.stringify(s)); }
