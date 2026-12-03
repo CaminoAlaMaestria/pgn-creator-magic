@@ -1,0 +1,145 @@
+import { Chess } from "chess.js";
+
+/** OCR reading of one half-move: up to 3 candidates, best first, as written on the scoresheet. */
+export type PlyCandidates = string[];
+export type Lang = "es" | "en" | "auto";
+export type Evaluate = (fen: string) => Promise<number | null>; // centipawns, White's point of view
+export type BeamMove = { san: string; corrected: boolean; read: string };
+export type BeamLine = { moves: BeamMove[]; score: number; fen: string };
+type State = { fen: string; history: BeamMove[]; score: number };
+
+export const BEAM_WIDTH = 15;
+const RANK_POINTS = [100, 75, 50];
+const BLUNDER_CP = 250;
+const BLUNDER_PENALTY = 60;
+
+/** Handwritten confusions (symmetric): files/ranks in lowercase, Spanish piece letters in uppercase. */
+const CONFUSIONS: [string, string][] = [["a", "d"], ["b", "h"], ["c", "e"], ["1", "7"], ["3", "8"], ["6", "0"], ["C", "G"], ["C", "O"], ["T", "I"], ["T", "J"], ["A", "R"], ["D", "O"], ["D", "P"]];
+const CONF = new Set(CONFUSIONS.flatMap(([x, y]) => [x + y, y + x]));
+
+const ES_TO_EN: Record<string, string> = { C: "N", A: "B", T: "R", D: "Q", R: "K" };
+const EN_TO_ES: Record<string, string> = { N: "C", B: "A", R: "T", Q: "D", K: "R" };
+
+/** Strips syntax that must not count when comparing: check, mate, capture, '=', annotations. */
+export function compareKey(s: string): string {
+  return s.trim().replace(/[!?]+$/, "").replace(/0/g, "O").replace(/[+#x:=]/g, "").replace(/e\.?p\.?$/i, "");
+}
+
+/**
+ * English SAN keys a written move may mean. Uppercase first letter is a piece (lowercase a-h is a pawn file),
+ * so "A" = Alfil but "axb5" = pawn. In Spanish "R" is Rey; with "auto" both Rey and Torre are tried.
+ */
+export function normalizeMove(raw: string, lang: Lang = "auto"): string[] {
+  const k = compareKey(raw);
+  if (!k) return [];
+  if (/^O-?O(-?O)?$/i.test(k)) return [/O-?O-?O/i.test(k) ? "O-O-O" : "O-O"];
+  const head = k[0]!, rest = k.slice(1);
+  const promo = (s: string) => s.replace(/([a-h][18])([CATD])$/, (_, sq: string, p: string) => sq + (ES_TO_EN[p] ?? p));
+  if (!/[A-Z]/.test(head)) return [lang === "en" ? k : promo(k)];
+  const out = new Set<string>();
+  if (lang !== "en" && ES_TO_EN[head]) out.add(ES_TO_EN[head] + promo(rest));
+  if (lang !== "es" && "KQRBN".includes(head)) out.add(k);
+  if (!out.size) out.add(k);
+  return [...out];
+}
+
+/** Edit distance where typical handwriting confusions cost 0.4 instead of 1. */
+export function visualDistance(a: string, b: string): number {
+  const A = a, B = b; // case matters: "A" is Alfil, "a" a file
+  const d: number[][] = Array.from({ length: A.length + 1 }, (_, i) => [i, ...Array<number>(B.length).fill(0)]);
+  for (let j = 1; j <= B.length; j++) d[0]![j] = j;
+  for (let i = 1; i <= A.length; i++)
+    for (let j = 1; j <= B.length; j++) {
+      const x = A[i - 1]!, y = B[j - 1]!;
+      const sub = x === y ? 0 : CONF.has(x + y) ? 0.4 : 1;
+      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + sub);
+    }
+  return d[A.length]![B.length]!;
+}
+
+/** Best OCR match points for a legal SAN against the candidates; 0 means no reasonable similarity. */
+export function matchPoints(san: string, cands: PlyCandidates, lang: Lang, maxDist = 1.5): { points: number; exactRank: number } {
+  const key = compareKey(san);
+  const esKey = key.replace(/^[KQRBN]/, (p) => EN_TO_ES[p] ?? p);
+  let best = 0, exactRank = -1;
+  cands.slice(0, 3).forEach((c, i) => {
+    const norm = normalizeMove(c, lang);
+    if (norm.includes(key)) { if (RANK_POINTS[i]! > best) { best = RANK_POINTS[i]!; exactRank = i; } return; }
+    const raw = compareKey(c);
+    const dist = Math.min(...norm.map((n) => visualDistance(n, key)), visualDistance(raw, esKey), visualDistance(raw, key));
+    if (dist <= maxDist) best = Math.max(best, Math.round(40 - (dist / maxDist) * 20) - i * 2);
+  });
+  return { points: best, exactRank };
+}
+
+function expand(s: State, cands: PlyCandidates, lang: Lang, maxDist: number) {
+  const c = new Chess(s.fen);
+  const read = cands[0] ?? "";
+  return c.moves().flatMap((san) => {
+    const { points, exactRank } = matchPoints(san, cands, lang, maxDist);
+    if (points <= 0) return [];
+    const after = new Chess(s.fen); after.move(san);
+    return [{ parent: s, state: { fen: after.fen(), history: [...s.history, { san, corrected: exactRank !== 0, read }], score: s.score + points } as State, exact0: exactRank === 0 }];
+  });
+}
+
+/** Beam search over OCR candidates; returns the best complete lines (highest score first). */
+export async function beamSearch(plies: PlyCandidates[], opts: { startFen?: string; lang?: Lang; width?: number; evaluate?: Evaluate; keep?: number } = {}): Promise<BeamLine[]> {
+  const width = opts.width ?? BEAM_WIDTH, lang = opts.lang ?? "auto";
+  const evalCache = new Map<string, Promise<number | null>>();
+  const ev = (fen: string) => { if (!opts.evaluate) return Promise.resolve(null); let p = evalCache.get(fen); if (!p) { p = opts.evaluate(fen).catch(() => null); evalCache.set(fen, p); } return p; };
+  let beam: State[] = [{ fen: new Chess(opts.startFen).fen(), history: [], score: 0 }];
+  for (const cands of plies) {
+    if (!cands.some((c) => c.trim())) continue;
+    let kids = beam.flatMap((s) => expand(s, cands, lang, 1.5));
+    // Every branch died: relax similarity once so the game keeps going (marked as corrected).
+    if (!kids.length) kids = beam.flatMap((s) => expand(s, cands, lang, 3));
+    if (!kids.length) break;
+    kids.sort((a, b) => b.state.score - a.state.score);
+    // Engine check only when the step is ambiguous among the leading branches.
+    const top = kids.slice(0, width);
+    const ambiguous = top.length > 1 && (!top[0]!.exact0 || top[1]!.state.score >= top[0]!.state.score - 30);
+    if (opts.evaluate && ambiguous) {
+      await Promise.all(top.slice(0, 6).map(async (k) => {
+        if (k.exact0) return;
+        const [before, after] = await Promise.all([ev(k.parent.fen), ev(k.state.fen)]);
+        if (before == null || after == null) return;
+        const white = k.parent.fen.split(" ")[1] === "w";
+        if ((white ? before - after : after - before) > BLUNDER_CP) k.state.score -= BLUNDER_PENALTY;
+      }));
+      kids.sort((a, b) => b.state.score - a.state.score);
+    }
+    const seen = new Set<string>();
+    beam = [];
+    for (const k of kids) {
+      const id = k.state.history.map((m) => m.san).join(" ");
+      if (seen.has(id)) continue;
+      seen.add(id); beam.push(k.state);
+      if (beam.length >= width) break;
+    }
+  }
+  return beam.slice(0, opts.keep ?? 3).map((s) => ({ moves: s.history, score: s.score, fen: s.fen }));
+}
+
+/** Movetext with {corregido} after moves taken from a secondary or fuzzy reading. */
+export function lineToMovetext(line: BeamLine, startFen?: string, result = "*"): string {
+  const parts = (startFen ?? "").split(" ");
+  let n = Number(parts[5]) || 1, white = (parts[1] ?? "w") !== "b";
+  const out: string[] = [];
+  line.moves.forEach((m, i) => {
+    if (white) out.push(`${n}.`); else if (i === 0) out.push(`${n}...`);
+    out.push(m.san + (m.corrected ? ` {corregido${m.read ? `: leído «${m.read.replace(/[{}]/g, "")}»` : ""}}` : ""));
+    if (!white) n++;
+    white = !white;
+  });
+  out.push(result);
+  return out.join(" ");
+}
+
+/** Replaces the movetext of a single-game PGN, keeping its tags. */
+export function withMovetext(pgn: string, line: BeamLine): string {
+  const tags = (pgn.match(/^\s*\[[^\]]*\]\s*$/gm) ?? []).map((t) => t.trim());
+  const get = (k: string) => tags.find((t) => t.startsWith(`[${k} `))?.match(/"([^"]*)"/)?.[1];
+  const fen = get("FEN");
+  return `${tags.join("\n")}\n\n${lineToMovetext(line, fen, get("Result") || "*")}`;
+}

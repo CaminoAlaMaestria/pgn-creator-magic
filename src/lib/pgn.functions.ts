@@ -13,6 +13,13 @@ type Input = {
   data: string; // base64 (pdf), data URL (image) or plain text
 };
 
+type Result = { pgn: string; notes: string; plies?: { candidates?: string[] }[] };
+
+const PLIES_DESC = "Solo planillas: una entrada por media jugada en orden (blancas, negras, blancas...). candidates = hasta 3 lecturas de esa casilla tal como está ESCRITA (sin traducir piezas, p. ej. Cf3, Axc4, Re2), de más a menos probable. Lista vacía [] si no es planilla.";
+const PLIES_GEMINI = { type: "ARRAY", description: PLIES_DESC, items: { type: "OBJECT", properties: { candidates: { type: "ARRAY", items: { type: "STRING" } } }, required: ["candidates"] } };
+const PLIES_JSON = { type: "array", description: PLIES_DESC, items: { type: "object", additionalProperties: false, required: ["candidates"], properties: { candidates: { type: "array", items: { type: "string" } } } } };
+const cleanPlies = (p: Result["plies"]) => (Array.isArray(p) ? p : []).map((x) => (Array.isArray(x?.candidates) ? x.candidates : []).map(String).filter((c) => c.trim()).slice(0, 3)).filter((c) => c.length);
+
 const SYSTEM = `Eres un experto en ajedrez y en el formato PGN (Portable Game Notation, estándar de exportación).
 Tu tarea: convertir el contenido proporcionado (texto, libro, revista, captura de pantalla, diagramas) en PGN válido e importable en bases de datos (cualquier programa o web de ajedrez).
 Reglas:
@@ -40,7 +47,7 @@ Reglas:
 - Si una posición es atípica o ilegal (p. ej. sin reyes, problemas de composición), CONSÉRVALA tal cual en el PGN, no inventes ni añadas piezas, y avísalo en "notes".
 - En "notes" explica brevemente (en español) dudas o partes ilegibles.`;
 
-const SCORESHEET = `El contenido principal es una PLANILLA DE PARTIDA ESCRITA A MANO. No lo confundas con imágenes de referencia. Primero, en un borrador (campo "analysis" cuando esté disponible), lee cada fila y casilla literalmente en orden, separando blancas y negras; anota los trazos dudosos y posibles lecturas, sin inventar. A continuación, convierte la lectura a PGN SAN inglés verificando secuencialmente las jugadas. Notación española: R=K, D=Q, T=R, A=B, C=N. Si una jugada es ilegal, revisa también las jugadas PREVIAS que puedan ser lecturas equivocadas aunque sean legales; vuelve a mirar las casillas correspondientes. La legalidad por sí sola no demuestra la lectura correcta. No cambies libremente una jugada para que encaje. Si hay dudas, indícalas con el número de jugada y alternativas en "notes"; no inventes porcentajes. Conserva la lectura más fiel a la imagen, aunque deba revisarla el usuario. Lee cabecera, resultado y tiempos solo cuando sean visibles.`;
+const SCORESHEET = `El contenido principal es una PLANILLA DE PARTIDA ESCRITA A MANO. No lo confundas con imágenes de referencia. Primero, en un borrador (campo "analysis" cuando esté disponible), lee cada fila y casilla literalmente en orden, separando blancas y negras; anota los trazos dudosos y posibles lecturas, sin inventar. A continuación, convierte la lectura a PGN SAN inglés verificando secuencialmente las jugadas. Notación española: R=K, D=Q, T=R, A=B, C=N. Si una jugada es ilegal, revisa también las jugadas PREVIAS que puedan ser lecturas equivocadas aunque sean legales; vuelve a mirar las casillas correspondientes. La legalidad por sí sola no demuestra la lectura correcta. No cambies libremente una jugada para que encaje. Si hay dudas, indícalas con el número de jugada y alternativas en "notes"; no inventes porcentajes. Conserva la lectura más fiel a la imagen, aunque deba revisarla el usuario. Lee cabecera, resultado y tiempos solo cuando sean visibles. Además, en "plies" devuelve por cada media jugada hasta 3 lecturas posibles de lo escrito (la más probable primero), sin traducir ni corregir: el programa las cruza con las jugadas legales.`;
 
 const SCORESHEET_SYSTEM = `Eres experto en ajedrez y transcripción fiel de planillas manuscritas a PGN. Devuelve un PGN importable con etiquetas Event, Site, Date (YYYY.MM.DD), Round, White, Black y Result, usando ? cuando falte información. Usa notación SAN inglesa y termina con el resultado visible o *. Conserva comentarios y tiempos solo cuando sean legibles: [%clk H:MM:SS] para tiempo restante o [%emt H:MM:SS] para tiempo consumido. No inventes datos. Explica en español las lecturas dudosas y sus alternativas en notes; si no se puede resolver, conserva la incertidumbre para revisión humana. La imagen de la planilla es la fuente principal; los ejemplos previos son solo contexto de escritura.`;
 
@@ -105,9 +112,10 @@ export const convertToPgn = createServerFn({ method: "POST" })
               analysis: { type: "STRING", description: data.scoresheet ? "Lee literalmente cada casilla de la planilla por número y color, identifica dudas y verifica la secuencia. No inventes lecturas." : "Borrador previo: para cada diagrama, lista fila 8 a 1 TODAS las casillas a-h (p.ej. 'Fila 8: a8=. b8=. c8=. d8=. e8=. f8=. g8=k h8=. -> 6k1'); después verifica columna a a h, de 8 a 1 (p.ej. 'Columna g: g8=k g7=p ... g1=K') y confirma que coincide con las filas; turno, y FEN resultante comprobando que cada fila suma 8 y que las jugadas (y los mates #) son correctos desde ese FEN." },
               pgn: { type: "STRING" },
               notes: { type: "STRING" },
+              ...(data.scoresheet ? { plies: PLIES_GEMINI } : {}),
             },
-            required: ["analysis", "pgn", "notes"],
-            propertyOrdering: ["analysis", "pgn", "notes"],
+            required: ["analysis", "pgn", "notes", ...(data.scoresheet ? ["plies"] : [])],
+            propertyOrdering: ["analysis", "pgn", "notes", "plies"],
           },
         },
       });
@@ -132,7 +140,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
       const gj = JSON.parse(gt);
       const txt = (gj?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
       if (!txt.trim()) throw new Error("Gemini no devolvió respuesta. Prueba con otro archivo.");
-      return JSON.parse(txt) as { pgn: string; notes: string };
+      return JSON.parse(txt) as Result;
       };
 
       // Verify the result with a real chess engine and ask Gemini to re-read on errors.
@@ -141,7 +149,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
       // Positions without kings are kept on purpose (only warned), so they don't trigger re-reads.
       const retryable = (p: string[]) => p.filter((x) => !x.includes("rey de cada color") && !/king|rey/i.test(x));
       for (let attempt = 0; attempt < 1 && retryable(problems).length; attempt++) {
-        let retry: { pgn: string; notes: string };
+        let retry: Result;
         try {
           retry = await callGemini([
             {
@@ -160,7 +168,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
       }
       if (problems.length)
         result.notes = `${result.notes}\n\n⚠ Comprobación automática: ${problems.join(" ")}`.trim();
-      return { pgn: result.pgn, notes: result.notes };
+      return { pgn: result.pgn, notes: result.notes, plies: cleanPlies(result.plies) };
     }
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
@@ -185,8 +193,8 @@ export const convertToPgn = createServerFn({ method: "POST" })
             schema: {
               type: "object",
               additionalProperties: false,
-              required: ["pgn", "notes"],
-              properties: { pgn: { type: "string" }, notes: { type: "string" } },
+              required: ["pgn", "notes", "plies"],
+              properties: { pgn: { type: "string" }, notes: { type: "string" }, plies: PLIES_JSON },
             },
           },
         },
@@ -233,8 +241,8 @@ export const convertToPgn = createServerFn({ method: "POST" })
     }
     if (failure) throw new Error(failure);
     if (!out.trim()) throw new Error("No se obtuvo respuesta. Prueba con otro archivo.");
-    const parsed = JSON.parse(out) as { pgn: string; notes: string };
+    const parsed = JSON.parse(out) as Result;
     const problems = validatePgn(parsed.pgn);
     if (problems.length) parsed.notes = `${parsed.notes}\n\n⚠ Comprobación automática: ${problems.join(" ")}`.trim();
-    return parsed;
+    return { pgn: parsed.pgn, notes: parsed.notes, plies: data.scoresheet ? cleanPlies(parsed.plies) : [] };
   });

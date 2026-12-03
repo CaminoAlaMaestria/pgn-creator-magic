@@ -23,6 +23,7 @@ import { OpeningTree } from "@/components/OpeningTree";
 import { insertAnalysis, marksAt, setMarksAt, type AnalysisLine } from "@/lib/engine-pgn";
 import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
+import { beamSearch, withMovetext } from "@/lib/beam-search";
 import { playUntilError, mainMoveTokens, suggestMoves, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
@@ -147,6 +148,7 @@ function Index() {
   const [reviewed, setReviewed] = useState(false);
   const [referenceEnabled, setReferenceEnabled] = useState(true);
   const [repairAt, setRepairAt] = useState<number | null>(null);
+  const [alts, setAlts] = useState<{ pgn: string; score: number; fixes: number }[]>([]);
   useEffect(() => { setReviewed(false); setRepairAt(null); }, [pgn]);
   useEffect(() => { loadExamples().then(setExamples).catch(() => toast.error("No se pudieron leer los ejemplos de letra guardados.")); }, []);
   async function updateExamples(next: HandwritingExample[]) {
@@ -201,7 +203,7 @@ function Index() {
 
   async function handleFile(file: File) {
     setBusy(true);
-    setPendingExample(null); setReviewed(false);
+    setPendingExample(null); setReviewed(false); setAlts([]);
     setFileName(file.name);
     setPreview(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
     try {
@@ -218,7 +220,22 @@ function Index() {
       if (scoresheet && payload.kind === "image" && !pgn.trim()) setPendingExample({ image: payload.data, filename: file.name });
       else if (scoresheet && pgn.trim()) toast.info("Para guardar la planilla como ejemplo, conviértela en un PGN nuevo, sin contenido previo.");
       for (const m of r.pgn.matchAll(/\[FEN "([^"]+)"\]/g)) aiFens.current.add(m[1]!);
-      setPgn(r.pgn.trim());
+      let out = r.pgn.trim();
+      const first = splitGames(out)[0];
+      if (scoresheet && !pgn.trim() && r.plies.length && first && splitGames(out).length === 1) {
+        toast.info("Reconstruyendo la partida con el motor…");
+        const { analyzeOnce } = await import("@/lib/engine-once");
+        const evaluate = (f: string) => Promise.race([analyzeOnce(f, 7).then((l) => l?.cp ?? null), new Promise<null>((res) => setTimeout(() => res(null), 3000))]);
+        const startFen = /\[FEN "([^"]+)"\]/.exec(first)?.[1];
+        const lines = await beamSearch(r.plies, { lang: "auto", evaluate, keep: 3, ...(startFen ? { startFen } : {}) });
+        const aiLegal = playUntilError(first, startFen).sans.length;
+        if (lines[0] && lines[0].moves.length >= aiLegal) {
+          const list = lines.map((l) => ({ pgn: withMovetext(first, l), score: l.score, fixes: l.moves.filter((m) => m.corrected).length }));
+          setAlts(list);
+          out = list[0]!.pgn;
+        }
+      }
+      setPgn(out);
       setNotes(r.notes);
       setGi(0);
       toast.success(pgn.trim() ? "Contenido añadido al PGN" : "Conversión completada");
@@ -311,7 +328,7 @@ function Index() {
                 disabled={busy}
                 onClick={() => {
                   if (!confirm("¿Empezar un PGN nuevo? Se borrará el actual (descárgalo antes si lo necesitas).")) return;
-                  setPgn(""); setNotes(""); setFileName(""); setPreview(null); setPendingExample(null); setGi(0);
+                  setPgn(""); setNotes(""); setAlts([]); setFileName(""); setPreview(null); setPendingExample(null); setGi(0);
                 }}
                 className="gap-2"
               ><FilePlus className="h-4 w-4" />Nuevo PGN</Button>
@@ -461,6 +478,17 @@ function Index() {
             <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly((game?.fens.length ?? 1) - 1); }}><ChevronsRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="icon" onClick={() => setFlipped((f) => !f)} title="Girar tablero"><RefreshCw className="h-4 w-4" /></Button>
           </div>
+
+          {alts.length > 1 && (
+            <div className="space-y-2 rounded-md border border-border bg-card p-3 text-sm">
+              <p className="text-muted-foreground">Lecturas alternativas de la planilla (las jugadas marcadas «corregido» se eligieron por parecido o por una segunda lectura):</p>
+              <div className="flex flex-wrap gap-2">{alts.map((a, i) => (
+                <Button key={i} size="sm" variant={pgn.trim() === a.pgn ? "default" : "outline"} onClick={() => { setPgn(a.pgn); setGi(0); }}>
+                  Lectura {i + 1} · {a.fixes} corregida{a.fixes === 1 ? "" : "s"}
+                </Button>
+              ))}</div>
+            </div>
+          )}
 
           {game?.error && (game.repair ? (
             <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
