@@ -15,4 +15,5 @@
 - Offline support uses public/sw.js registered from __root only outside preview/iframes, so the editor preview never serves stale cached code.
 - Large uploaded PGN bases (master base) live in IndexedDB via src/lib/kv-store.ts, because localStorage is too small.
 - Illegal moves in a game: replay up to the previous move and offer ranked fixes from src/lib/pgn-repair.ts (string similarity + lookahead legality), so users can fix with one tap or by hand.
-- Scoresheets: the AI returns up to 3 raw readings per half-move ("plies"); src/lib/beam-search.ts rebuilds the game with a width-15 beam (visual-confusion fuzzy match + quick Stockfish blunder check) so an early legal misread cannot derail later moves.
+- Scoresheets: the AI returns up to 3 raw readings per half-move ("plies") anchored to the sheet's printed row numbers; it must never invent moves (an illegible cell comes back as `[]`, which stops the reconstruction instead of shifting colors). src/lib/beam-search.ts rebuilds the game with a width-15 beam (visual-confusion fuzzy match) so an early legal misread cannot derail later moves; Stockfish is only a tiebreaker among equally similar fuzzy readings and never overrides an exact candidate match. src/lib/pgn-consistency.ts flags truncated or possibly invented games.
+
