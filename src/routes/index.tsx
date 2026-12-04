@@ -124,25 +124,64 @@ function parseGame(text: string): Game {
   }
 }
 
-/** Re-escala fotos grandes de planilla (lado máx. 2200 px) para que el servicio de IA no aplaste la letra. Devuelve null para conservar el original. */
-async function shrinkImage(file: File): Promise<{ filename: string; data: string } | null> {
+/**
+ * Recorta la hoja de papel (región clara más grande) y la amplía para que la letra
+ * llegue nítida al servicio de IA. Una planilla que ocupa un tercio de la foto
+ * tiene letras de ~14 px: con el recorte pasan a ~30-40 px y dejan de confundirse
+ * g/a, h/f, R/D. Si no se detecta una región clara fiable, se envía la foto entera.
+ */
+async function shrinkImage(file: File, scoresheet = false): Promise<{ filename: string; data: string } | null> {
   try {
     const url = URL.createObjectURL(file);
     const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("decode")); i.src = url; });
-    const scale = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
     URL.revokeObjectURL(url);
-    if (scale === 1 && file.size <= 6 * 1024 * 1024 && (file.type === "image/jpeg" || file.type === "image/png")) return null; // ya adecuada
+    const W = img.naturalWidth, H = img.naturalHeight;
+
+    // 1) Localizar el papel: miniaturas + umbral de brillo + proyecciones de fila/columna.
+    let box = { x: 0, y: 0, w: W, h: H };
+    if (scoresheet) try {
+      const aw = 320, ah = Math.max(1, Math.round((H / W) * 320));
+      const a = document.createElement("canvas"); a.width = aw; a.height = ah;
+      const actx = a.getContext("2d")!; actx.drawImage(img, 0, 0, aw, ah);
+      const px = actx.getImageData(0, 0, aw, ah).data;
+      const lum = new Float32Array(aw * ah);
+      for (let i = 0, j = 0; i < px.length; i += 4, j++) lum[j] = 0.299 * (px[i] ?? 0) + 0.587 * (px[i + 1] ?? 0) + 0.114 * (px[i + 2] ?? 0);
+      const sorted = Array.from(lum).sort((p, q) => p - q);
+      const thr = sorted[Math.floor(sorted.length * 0.55)] ?? 128;
+      const rows = new Float32Array(ah), cols = new Float32Array(aw);
+      for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if ((lum[y * aw + x] ?? 0) > thr) { rows[y] = (rows[y] ?? 0) + 1; cols[x] = (cols[x] ?? 0) + 1; }
+      const ry: number[] = [], rx: number[] = [];
+      for (let y = 0; y < ah; y++) if ((rows[y] ?? 0) / aw > 0.3) ry.push(y);
+      for (let x = 0; x < aw; x++) if ((cols[x] ?? 0) / ah > 0.3) rx.push(x);
+      if (ry.length > ah * 0.2 && rx.length > aw * 0.2) {
+        const y0 = ry[0]!, y1 = ry[ry.length - 1]!, x0 = rx[0]!, x1 = rx[rx.length - 1]!;
+        const mx = Math.round((x1 - x0 + 1) * 0.04), my = Math.round((y1 - y0 + 1) * 0.04);
+        const sx = W / aw, sy = H / ah;
+        const bx = Math.max(0, Math.round((x0 - mx) * sx)), by = Math.max(0, Math.round((y0 - my) * sy));
+        const bw = Math.min(W - bx, Math.round((x1 - x0 + 1 + 2 * mx) * sx)), bh = Math.min(H - by, Math.round((y1 - y0 + 1 + 2 * my) * sy));
+        // Solo si el recorte es sustancial (menos del 90% del área) y no diminuto.
+        if (bw * bh > W * H * 0.08 && bw * bh < W * H * 0.9) box = { x: bx, y: by, w: bw, h: bh };
+      }
+    } catch { /* sin recorte */ }
+
+    // 2) Escalar: recorte ampliado hasta 3000 px de lado (máx. 3x) o reducido si es enorme.
+    const scale = Math.min(3, 3000 / Math.max(box.w, box.h));
+    const noChange = box.w === W && box.h === H && scale >= 1 && file.size <= 6 * 1024 * 1024 && (file.type === "image/jpeg" || file.type === "image/png");
+    if (noChange) return null; // ya adecuada
     const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    c.width = Math.max(1, Math.round(box.w * scale));
+    c.height = Math.max(1, Math.round(box.h * scale));
+    const ctx = c.getContext("2d")!;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, c.width, c.height);
     return { filename: (file.name.replace(/\.[^.]+$/, "") || "planilla") + ".jpg", data: c.toDataURL("image/jpeg", 0.92) };
   } catch {
     return null; // p. ej. HEIC no decodificable: se envía el original
   }
 }
 
-async function fileToPayload(file: File) {
+async function fileToPayload(file: File, scoresheet = false) {
   const name = file.name.toLowerCase();
   const b64 = (buf: ArrayBuffer) => {
     let s = "";
@@ -153,7 +192,7 @@ async function fileToPayload(file: File) {
   if (file.type === "application/pdf" || name.endsWith(".pdf"))
     return { kind: "pdf" as const, filename: file.name, data: b64(await file.arrayBuffer()) };
   if (file.type.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp|avif)$/i.test(name)) {
-    const shrunk = await shrinkImage(file);
+    const shrunk = await shrinkImage(file, scoresheet);
     if (shrunk) return { kind: "image" as const, filename: shrunk.filename, data: shrunk.data };
     return { kind: "image" as const, filename: file.name, data: `data:${file.type || "image/jpeg"};base64,${b64(await file.arrayBuffer())}` };
   }
@@ -264,7 +303,7 @@ function Index() {
     setPreview(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
     try {
       if (file.size > 15 * 1024 * 1024) throw new Error("El archivo supera 15 MB.");
-      const payload = await fileToPayload(file);
+      const payload = await fileToPayload(file, scoresheet);
       if (payload.kind === "text" && !payload.data.trim()) throw new Error("El documento no contiene texto.");
       const profile = profiles.find((p) => p.id === profileId);
       let example = scoresheet && useExamples && profile ? referenceExample(examples, profile.id) : undefined;
