@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { validatePgn } from "./pgn-validate";
 import { mainMoveTokens, playUntilError } from "./pgn-repair";
+import { consistencyWarnings, readablePlies } from "./pgn-consistency";
 
 type Input = {
   kind: "pdf" | "image" | "text";
@@ -15,10 +16,12 @@ type Input = {
 
 type Result = { pgn: string; notes: string; plies?: { candidates?: string[] }[] };
 
-const PLIES_DESC = "Solo planillas: una entrada por media jugada en orden (blancas, negras, blancas...). candidates = hasta 3 lecturas de esa casilla tal como está ESCRITA (sin traducir piezas, p. ej. Cf3, Axc4, Re2), de más a menos probable. Lista vacía [] si no es planilla.";
+const PLIES_DESC = "Solo planillas: una entrada por media jugada en orden (blancas, negras, blancas...), una por casilla escrita de la planilla, respetando el orden de las filas numeradas. candidates = hasta 3 lecturas de esa casilla tal como está ESCRITA (sin traducir piezas, p. ej. Cf3, Axc4, Re2), de más a menos probable. Usa [] solo si la casilla está en blanco o ilegible del todo; la lista entera queda [] si no es planilla.";
 const PLIES_GEMINI = { type: "ARRAY", description: PLIES_DESC, items: { type: "OBJECT", properties: { candidates: { type: "ARRAY", items: { type: "STRING" } } }, required: ["candidates"] } };
 const PLIES_JSON = { type: "array", description: PLIES_DESC, items: { type: "object", additionalProperties: false, required: ["candidates"], properties: { candidates: { type: "array", items: { type: "string" } } } } };
-const cleanPlies = (p: Result["plies"]) => (Array.isArray(p) ? p : []).map((x) => (Array.isArray(x?.candidates) ? x.candidates : []).map(String).filter((c) => c.trim()).slice(0, 3)).filter((c) => c.length);
+// Se conservan las entradas vacías: marcan casillas ilegibles/en blanco y evitan
+// que el beam search desplace el orden de colores e invente jugadas.
+const cleanPlies = (p: Result["plies"]) => (Array.isArray(p) ? p : []).map((x) => (Array.isArray(x?.candidates) ? x.candidates : []).map(String).filter((c) => c.trim()).slice(0, 3)).slice(0, 400);
 
 const SYSTEM = `Eres un experto en ajedrez y en el formato PGN (Portable Game Notation, estándar de exportación).
 Tu tarea: convertir el contenido proporcionado (texto, libro, revista, captura de pantalla, diagramas) en PGN válido e importable en bases de datos (cualquier programa o web de ajedrez).
@@ -47,9 +50,9 @@ Reglas:
 - Si una posición es atípica o ilegal (p. ej. sin reyes, problemas de composición), CONSÉRVALA tal cual en el PGN, no inventes ni añadas piezas, y avísalo en "notes".
 - En "notes" explica brevemente (en español) dudas o partes ilegibles.`;
 
-const SCORESHEET = `El contenido principal es una PLANILLA DE PARTIDA ESCRITA A MANO. No lo confundas con imágenes de referencia. Primero, en un borrador (campo "analysis" cuando esté disponible), lee cada fila y casilla literalmente en orden, separando blancas y negras; anota los trazos dudosos y posibles lecturas, sin inventar. A continuación, convierte la lectura a PGN SAN inglés verificando secuencialmente las jugadas. Notación española: R=K, D=Q, T=R, A=B, C=N. Si una jugada es ilegal, revisa también las jugadas PREVIAS que puedan ser lecturas equivocadas aunque sean legales; vuelve a mirar las casillas correspondientes. La legalidad por sí sola no demuestra la lectura correcta. No cambies libremente una jugada para que encaje. Si hay dudas, indícalas con el número de jugada y alternativas en "notes"; no inventes porcentajes. Conserva la lectura más fiel a la imagen, aunque deba revisarla el usuario. Lee cabecera, resultado y tiempos solo cuando sean visibles. Además, en "plies" devuelve por cada media jugada hasta 3 lecturas posibles de lo escrito (la más probable primero), sin traducir ni corregir: el programa las cruza con las jugadas legales.`;
+const SCORESHEET = `El contenido principal es una PLANILLA DE PARTIDA ESCRITA A MANO. No lo confundas con imágenes de referencia. Primero, en un borrador (campo "analysis" cuando esté disponible), lee cada fila y casilla literalmente en orden, separando blancas y negras; anota los trazos dudosos y posibles lecturas, sin inventar. La planilla trae números de fila impresos (el número aparece al final de cada línea; si en tu ejemplar aparece al inicio, ancla a él igualmente). Cada fila numerada contiene como mucho una jugada de Blancas y otra de Negras en columnas separadas: usa los números como ancla, recorre las filas en orden numérico y no traslapes ni reordenes jugadas entre filas ni entre turnos. A continuación, convierte la lectura a PGN SAN inglés verificando secuencialmente las jugadas. Notación española: R=K, D=Q, T=R, A=B, C=N. Si una jugada es ilegal, revisa también las jugadas PREVIAS que puedan ser lecturas equivocadas aunque sean legales; vuelve a mirar las casillas correspondientes. La legalidad por sí sola no demuestra la lectura correcta. No cambies libremente una jugada para que encaje. Si hay dudas, indícalas con el número de jugada y alternativas en "notes"; no inventes porcentajes. Conserva la lectura más fiel a la imagen, aunque deba revisarla el usuario. Lee cabecera, resultado y tiempos solo cuando sean visibles. Además, en "plies" devuelve por cada media jugada hasta 3 lecturas posibles de lo escrito (la más probable primero), sin traducir ni corregir: el programa las cruza con las jugadas legales. REGLA DE ORO: no inventes jugadas bajo ninguna circunstancia. Si una casilla está ilegible, en blanco o rasurada, no la rellenes con una jugada plausible, "lógica" o que "encaje" mejor: devuelve en esa posición de plies las lecturas que distingas (aunque dudosas) o [] si no se distingue nada — el programa se detendrá ahí en vez de inventar el resto — y dilo en notes. La partida termina en la última casilla escrita: no añadas jugadas posteriores aunque sean legales. Una lectura fiel, aunque imperfecta o ilegal, vale siempre más que una partida inventada.`;
 
-const SCORESHEET_SYSTEM = `Eres experto en ajedrez y transcripción fiel de planillas manuscritas a PGN. Devuelve un PGN importable con etiquetas Event, Site, Date (YYYY.MM.DD), Round, White, Black y Result, usando ? cuando falte información. Usa notación SAN inglesa y termina con el resultado visible o *. Conserva comentarios y tiempos solo cuando sean legibles: [%clk H:MM:SS] para tiempo restante o [%emt H:MM:SS] para tiempo consumido. No inventes datos. Explica en español las lecturas dudosas y sus alternativas en notes; si no se puede resolver, conserva la incertidumbre para revisión humana. La imagen de la planilla es la fuente principal; los ejemplos previos son solo contexto de escritura.`;
+const SCORESHEET_SYSTEM = `Eres experto en ajedrez y transcripción fiel de planillas manuscritas a PGN. Devuelve un PGN importable con etiquetas Event, Site, Date (YYYY.MM.DD), Round, White, Black y Result, usando ? cuando falte información. Usa notación SAN inglesa y termina con el resultado visible o *. Conserva comentarios y tiempos solo cuando sean legibles: [%clk H:MM:SS] para tiempo restante o [%emt H:MM:SS] para tiempo consumido. No inventes datos. Explica en español las lecturas dudosas y sus alternativas en notes; si no se puede resolver, conserva la incertidumbre para revisión humana. La imagen de la planilla es la fuente principal; los ejemplos previos son solo contexto de escritura. Prioridad absoluta: fidelidad a lo escrito — una lectura fiel, aunque imperfecta, vale más que una partida inventada y legal: no sustituyas lecturas dudosas por jugadas "lógicas", plausibles o favoritas del motor, ni continúes la partida más allá de la última casilla escrita.`;
 
 export const convertToPgn = createServerFn({ method: "POST" })
   .validator((d: Input) => {
@@ -100,7 +103,7 @@ export const convertToPgn = createServerFn({ method: "POST" })
         if (!m) return { text: "" };
         return { inline_data: { mime_type: m[1], data: m[2] } };
       });
-      const callGemini = async (extra: { text: string }[]) => {
+      const callGemini = async (extra: { text: string }[], depth = 0) => {
       const body = JSON.stringify({
         systemInstruction: { parts: [{ text: data.scoresheet ? SCORESHEET_SYSTEM : SYSTEM }] },
         contents: [{ role: "user", parts: [...parts, ...extra] }],
@@ -137,23 +140,38 @@ export const convertToPgn = createServerFn({ method: "POST" })
         try { msg = JSON.parse(gt)?.error?.message || msg; } catch {}
         throw new Error(msg);
       }
-      const gj = JSON.parse(gt);
-      const txt = (gj?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
-      if (!txt.trim()) throw new Error("Gemini no devolvió respuesta. Prueba con otro archivo.");
-      return JSON.parse(txt) as Result;
+      let gj: unknown;
+      try { gj = JSON.parse(gt); } catch { throw new Error(`Respuesta inesperada del servicio de IA (${gr?.status}).`); }
+      const cand = (gj as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[] })?.candidates?.[0];
+      const txt = (cand?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+      const truncated = cand?.finishReason === "MAX_TOKENS";
+      if (!txt.trim()) throw new Error(truncated ? "La lectura se cortó por longitud. Prueba con una foto más cercana de la planilla o divídela en dos partes." : "Gemini no devolvió respuesta. Prueba con otro archivo.");
+      try {
+        return JSON.parse(txt) as Result;
+      } catch {
+        if (depth > 0 || !truncated) throw new Error("La respuesta de la IA llegó cortada o no era JSON válido. Inténtalo de nuevo o prueba con una foto más cercana de la planilla.");
+        // Un solo reintento pidiendo un analysis más breve para que quepa todo el JSON.
+        return callGemini([...extra, { text: "Tu respuesta anterior no era JSON válido (se cortó por longitud). Acorta mucho el campo analysis: una sola línea por fila con las lecturas, sin comprobaciones repetidas. Responde de nuevo SOLO con JSON válido y completo: analysis, pgn, notes y plies." }], depth + 1);
+      }
       };
 
       // Verify the result with a real chess engine and ask Gemini to re-read on errors.
       let result = await callGemini([]);
       let problems = validatePgn(result.pgn);
+      // En modo fusión los plies solo cubren el contenido nuevo: la comprobación cruzada no aplica.
+      const fusion = Boolean(data.existing?.trim());
+      let warnings = data.scoresheet && !fusion ? consistencyWarnings(result.pgn, cleanPlies(result.plies)) : [];
       // Positions without kings are kept on purpose (only warned), so they don't trigger re-reads.
       const retryable = (p: string[]) => p.filter((x) => !x.includes("rey de cada color") && !/king|rey/i.test(x));
-      for (let attempt = 0; attempt < 1 && retryable(problems).length; attempt++) {
+      const incomplete = () => warnings.some((w) => w.includes("incompleta"));
+      for (let attempt = 0; attempt < 1 && (retryable(problems).length || incomplete()); attempt++) {
         let retry: Result;
         try {
           retry = await callGemini([
             {
-              text: data.scoresheet ? `Tu lectura anterior tiene errores de legalidad:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a leer la planilla original por filas. Localiza la primera jugada ilegal y revisa también las anteriores, incluso las legales, contrastándolas con sus casillas. No ajustes jugadas sin apoyo visual. Señala en notes las dudas y alternativas. Devuelve el PGN completo.` : `Tu respuesta anterior tenía errores comprobados por un motor de ajedrez:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a mirar la imagen casilla por casilla: primero por filas (8 a 1, columnas a-h de izquierda a derecha) y después por columnas (a a h, filas 8 a 1), comprobando que ambos escaneos coinciden. Corrige el FEN y/o las jugadas. Devuelve el PGN completo corregido.`,
+              text: retryable(problems).length
+                ? (data.scoresheet ? `Tu lectura anterior tiene errores de legalidad:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a leer la planilla original por filas. Localiza la primera jugada ilegal y revisa también las anteriores, incluso las legales, contrastándolas con sus casillas. No ajustes jugadas sin apoyo visual. Señala en notes las dudas y alternativas. Devuelve el PGN completo.` : `Tu respuesta anterior tenía errores comprobados por un motor de ajedrez:\n- ${problems.join("\n- ")}\n\nPGN anterior:\n${result.pgn}\n\nVuelve a mirar la imagen casilla por casilla: primero por filas (8 a 1, columnas a-h de izquierda a derecha) y después por columnas (a a h, filas 8 a 1), comprobando que ambos escaneos coinciden. Corrige el FEN y/o las jugadas. Devuelve el PGN completo corregido.`)
+                : `Tu transcripción anterior parece incompleta: de la planilla se leyeron ${readablePlies(cleanPlies(result.plies))} casillas pero el PGN solo transcribe ${mainMoveTokens(result.pgn).length} jugadas. Vuelve a recorrer la planilla por las filas numeradas (el número aparece al final de cada fila) y transcribe TODAS las casillas escritas hasta el final, sin inventar jugadas. Devuelve el PGN completo y sus plies en el mismo orden.`,
             },
           ]);
         } catch {
@@ -165,9 +183,11 @@ export const convertToPgn = createServerFn({ method: "POST" })
           result = retry;
           problems = p2;
         }
+        warnings = data.scoresheet && !fusion ? consistencyWarnings(result.pgn, cleanPlies(result.plies)) : [];
       }
-      if (problems.length)
-        result.notes = `${result.notes}\n\n⚠ Comprobación automática: ${problems.join(" ")}`.trim();
+      const all = [...problems, ...warnings];
+      if (all.length)
+        result.notes = `${result.notes}\n\n⚠ Comprobación automática: ${all.join(" ")}`.trim();
       return { pgn: result.pgn, notes: result.notes, plies: cleanPlies(result.plies) };
     }
 
@@ -241,8 +261,15 @@ export const convertToPgn = createServerFn({ method: "POST" })
     }
     if (failure) throw new Error(failure);
     if (!out.trim()) throw new Error("No se obtuvo respuesta. Prueba con otro archivo.");
-    const parsed = JSON.parse(out) as Result;
+    let parsed: Result;
+    try {
+      parsed = JSON.parse(out) as Result;
+    } catch {
+      throw new Error("La respuesta de la IA llegó cortada o no era JSON válido. Inténtalo de nuevo o prueba con una foto más cercana de la planilla.");
+    }
     const problems = validatePgn(parsed.pgn);
-    if (problems.length) parsed.notes = `${parsed.notes}\n\n⚠ Comprobación automática: ${problems.join(" ")}`.trim();
+    const warnings = data.scoresheet && !data.existing?.trim() ? consistencyWarnings(parsed.pgn, cleanPlies(parsed.plies)) : [];
+    const all = [...problems, ...warnings];
+    if (all.length) parsed.notes = `${parsed.notes}\n\n⚠ Comprobación automática: ${all.join(" ")}`.trim();
     return { pgn: parsed.pgn, notes: parsed.notes, plies: data.scoresheet ? cleanPlies(parsed.plies) : [] };
   });

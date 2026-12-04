@@ -45,6 +45,20 @@ describe("beamSearch", () => {
     const evaluate = async (fen: string) => (fen.split(" ")[0]!.includes("4p2Q") ? -400 : 0);
     expect((await beamSearch(plies, { lang: "es", evaluate }))[0]!.moves[2]!.san).toBe("Qg4");
   });
+  it("stops at an unreadable cell instead of shifting colors and inventing moves", async () => {
+    const plies = [["e4"], ["e5"], [], ["Cc6"]];
+    const [best] = await beamSearch(plies, { lang: "es" });
+    expect(best!.moves.map((m) => m.san)).toEqual(["e4", "e5"]);
+  });
+  it("never lets the engine override an exact candidate match (fidelity first)", async () => {
+    // "Cf3" es la 3ª lectura exacta (50 pts) aunque el motor la marque como blunder:
+    // el engine solo desempata entre lecturas difusas, nunca contradice lo escrito.
+    const plies = [["e4"], ["e5"], ["Cg3", "Ce3", "Cf3"]];
+    const evaluate = async (fen: string) => (fen.split(" ")[0]!.includes("5N2") ? -400 : 0);
+    const [best] = await beamSearch(plies, { lang: "es", evaluate });
+    expect(best!.moves[2]!.san).toBe("Nf3");
+    expect(best!.moves[2]!.corrected).toBe(true);
+  });
   it("marks corrected moves with {corregido}", () => {
     const txt = lineToMovetext({ score: 0, fen: "", moves: [{ san: "e4", corrected: false, read: "e4" }, { san: "e5", corrected: true, read: "c5" }] });
     expect(txt).toBe("1. e4 e5 {corregido: leído «c5»} *");

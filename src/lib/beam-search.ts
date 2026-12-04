@@ -11,7 +11,9 @@ type State = { fen: string; history: BeamMove[]; score: number };
 export const BEAM_WIDTH = 15;
 const RANK_POINTS = [100, 75, 50];
 const BLUNDER_CP = 250;
-const BLUNDER_PENALTY = 60;
+// Solo desempate entre lecturas difusas: lo bastante pequeño para que el motor
+// nunca contradiga una lectura más fiel de lo escrito en la planilla.
+const BLUNDER_PENALTY = 15;
 
 /** Handwritten confusions (symmetric): files/ranks in lowercase, Spanish piece letters in uppercase. */
 const CONFUSIONS: [string, string][] = [["a", "d"], ["b", "h"], ["c", "e"], ["1", "7"], ["3", "8"], ["6", "0"], ["C", "G"], ["C", "O"], ["T", "I"], ["T", "J"], ["A", "R"], ["D", "O"], ["D", "P"]];
@@ -79,7 +81,7 @@ function expand(s: State, cands: PlyCandidates, lang: Lang, maxDist: number) {
     const { points, exactRank } = matchPoints(san, cands, lang, maxDist);
     if (points <= 0) return [];
     const after = new Chess(s.fen); after.move(san);
-    return [{ parent: s, state: { fen: after.fen(), history: [...s.history, { san, corrected: exactRank !== 0, read }], score: s.score + points } as State, exact0: exactRank === 0 }];
+    return [{ parent: s, state: { fen: after.fen(), history: [...s.history, { san, corrected: exactRank !== 0, read }], score: s.score + points } as State, exact0: exactRank === 0, exact: exactRank >= 0 }];
   });
 }
 
@@ -90,18 +92,21 @@ export async function beamSearch(plies: PlyCandidates[], opts: { startFen?: stri
   const ev = (fen: string) => { if (!opts.evaluate) return Promise.resolve(null); let p = evalCache.get(fen); if (!p) { p = opts.evaluate(fen).catch(() => null); evalCache.set(fen, p); } return p; };
   let beam: State[] = [{ fen: new Chess(opts.startFen).fen(), history: [], score: 0 }];
   for (const cands of plies) {
-    if (!cands.some((c) => c.trim())) continue;
+    // Casilla ilegible o en blanco: se detiene aquí en vez de desplazar el orden de
+    // colores e inventar jugadas para las filas restantes.
+    if (!cands.some((c) => c.trim())) break;
     let kids = beam.flatMap((s) => expand(s, cands, lang, 1.5));
     // Every branch died: relax similarity once so the game keeps going (marked as corrected).
     if (!kids.length) kids = beam.flatMap((s) => expand(s, cands, lang, 3));
     if (!kids.length) break;
     kids.sort((a, b) => b.state.score - a.state.score);
-    // Engine check only when the step is ambiguous among the leading branches.
+    // Engine check only when the step is ambiguous among the leading branches,
+    // and only as a tiebreaker among readings that do NOT exactly match the planilla.
     const top = kids.slice(0, width);
     const ambiguous = top.length > 1 && (!top[0]!.exact0 || top[1]!.state.score >= top[0]!.state.score - 30);
     if (opts.evaluate && ambiguous) {
       await Promise.all(top.slice(0, 6).map(async (k) => {
-        if (k.exact0) return;
+        if (k.exact) return; // una lectura exacta de lo escrito manda siempre sobre la opinión del motor
         const [before, after] = await Promise.all([ev(k.parent.fen), ev(k.state.fen)]);
         if (before == null || after == null) return;
         const white = k.parent.fen.split(" ")[1] === "w";

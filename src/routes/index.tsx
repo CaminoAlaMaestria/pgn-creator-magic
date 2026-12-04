@@ -77,6 +77,24 @@ function splitGames(pgn: string): string[] {
     .filter(Boolean);
 }
 
+type Alt = { pgn: string; score: number; fixes: number };
+
+/** Reconstruye una partida cruzando las lecturas de la planilla (plies) con jugadas legales.
+ *  `doc` es el PGN completo (puede contener otras partidas en modo fusión): cada lectura
+ *  alternativa se devuelve sobre el documento entero. Null si la versión de la IA es
+ *  al menos tan larga como la reconstrucción fiel. */
+async function reconstructGame(plies: string[][], gameText: string, doc: string): Promise<{ pgn: string; alts: Alt[] } | null> {
+  const { analyzeOnce } = await import("@/lib/engine-once");
+  const evaluate = (f: string) => Promise.race([analyzeOnce(f, 7).then((l) => l?.cp ?? null), new Promise<null>((res) => setTimeout(() => res(null), 3000))]);
+  const startFen = /\[FEN "([^"]+)"\]/.exec(gameText)?.[1];
+  const lines = await beamSearch(plies, { lang: "auto", evaluate, keep: 3, ...(startFen ? { startFen } : {}) });
+  const aiLegal = playUntilError(gameText, startFen).sans.length;
+  if (!lines[0] || lines[0].moves.length < aiLegal) return null;
+  const wrap = (gamePgn: string) => (gamePgn === doc || !doc.includes(gameText) ? gamePgn : doc.replace(gameText, () => gamePgn));
+  const alts: Alt[] = lines.map((l) => { const g = withMovetext(gameText, l); return { pgn: wrap(g), score: l.score, fixes: l.moves.filter((m) => m.corrected).length }; });
+  return { pgn: alts[0]!.pgn, alts };
+}
+
 function parseGame(text: string): Game {
   const c = new Chess();
   try {
@@ -106,6 +124,24 @@ function parseGame(text: string): Game {
   }
 }
 
+/** Re-escala fotos grandes de planilla (lado máx. 2200 px) para que el servicio de IA no aplaste la letra. Devuelve null para conservar el original. */
+async function shrinkImage(file: File): Promise<{ filename: string; data: string } | null> {
+  try {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("decode")); i.src = url; });
+    const scale = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
+    URL.revokeObjectURL(url);
+    if (scale === 1 && file.size <= 6 * 1024 * 1024 && (file.type === "image/jpeg" || file.type === "image/png")) return null; // ya adecuada
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return { filename: (file.name.replace(/\.[^.]+$/, "") || "planilla") + ".jpg", data: c.toDataURL("image/jpeg", 0.92) };
+  } catch {
+    return null; // p. ej. HEIC no decodificable: se envía el original
+  }
+}
+
 async function fileToPayload(file: File) {
   const name = file.name.toLowerCase();
   const b64 = (buf: ArrayBuffer) => {
@@ -116,8 +152,11 @@ async function fileToPayload(file: File) {
   };
   if (file.type === "application/pdf" || name.endsWith(".pdf"))
     return { kind: "pdf" as const, filename: file.name, data: b64(await file.arrayBuffer()) };
-  if (file.type.startsWith("image/"))
-    return { kind: "image" as const, filename: file.name, data: `data:${file.type};base64,${b64(await file.arrayBuffer())}` };
+  if (file.type.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp|avif)$/i.test(name)) {
+    const shrunk = await shrinkImage(file);
+    if (shrunk) return { kind: "image" as const, filename: shrunk.filename, data: shrunk.data };
+    return { kind: "image" as const, filename: file.name, data: `data:${file.type || "image/jpeg"};base64,${b64(await file.arrayBuffer())}` };
+  }
   if (name.endsWith(".docx")) {
     const mammoth = await import("mammoth/mammoth.browser");
     const r = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
@@ -221,18 +260,20 @@ function Index() {
       else if (scoresheet && pgn.trim()) toast.info("Para guardar la planilla como ejemplo, conviértela en un PGN nuevo, sin contenido previo.");
       for (const m of r.pgn.matchAll(/\[FEN "([^"]+)"\]/g)) aiFens.current.add(m[1]!);
       let out = r.pgn.trim();
-      const first = splitGames(out)[0];
-      if (scoresheet && !pgn.trim() && r.plies.length && first && splitGames(out).length === 1) {
-        toast.info("Reconstruyendo la partida con el motor…");
-        const { analyzeOnce } = await import("@/lib/engine-once");
-        const evaluate = (f: string) => Promise.race([analyzeOnce(f, 7).then((l) => l?.cp ?? null), new Promise<null>((res) => setTimeout(() => res(null), 3000))]);
-        const startFen = /\[FEN "([^"]+)"\]/.exec(first)?.[1];
-        const lines = await beamSearch(r.plies, { lang: "auto", evaluate, keep: 3, ...(startFen ? { startFen } : {}) });
-        const aiLegal = playUntilError(first, startFen).sans.length;
-        if (lines[0] && lines[0].moves.length >= aiLegal) {
-          const list = lines.map((l) => ({ pgn: withMovetext(first, l), score: l.score, fixes: l.moves.filter((m) => m.corrected).length }));
-          setAlts(list);
-          out = list[0]!.pgn;
+      if (scoresheet && r.plies?.length) {
+        // Reconstrucción desde los plies: la partida única si el editor estaba vacío,
+        // o la última si al fusionar se añadió una nueva al final.
+        const gamesOut = splitGames(out);
+        const target = !pgn.trim()
+          ? (gamesOut.length === 1 ? gamesOut[0] : undefined)
+          : gamesOut.length > splitGames(pgn).length ? gamesOut[gamesOut.length - 1] : undefined;
+        if (target) {
+          toast.info("Reconstruyendo la partida con el motor…");
+          const rec = await reconstructGame(r.plies, target, out);
+          if (rec) {
+            setAlts(rec.alts);
+            out = rec.pgn;
+          }
         }
       }
       setPgn(out);
