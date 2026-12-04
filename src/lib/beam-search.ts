@@ -95,7 +95,10 @@ export async function beamSearch(plies: PlyCandidates[], opts: { startFen?: stri
     // Casilla ilegible o en blanco: se detiene aquí en vez de desplazar el orden de
     // colores e inventar jugadas para las filas restantes.
     if (!cands.some((c) => c.trim())) break;
-    let kids = beam.flatMap((s) => expand(s, cands, lang, 1.5));
+    // Estricto: solo diferencias del tamaño de las confusiones manuscritas (≤0.9).
+    // Una sustitución no confundible (p. ej. h6 leído como f6) ya no puntúa: así el
+    // haz no completa con jugadas "parecidas" lo que la planilla no dice.
+    let kids = beam.flatMap((s) => expand(s, cands, lang, 0.9));
     // Every branch died: relax similarity once so the game keeps going (marked as corrected).
     if (!kids.length) kids = beam.flatMap((s) => expand(s, cands, lang, 3));
     if (!kids.length) break;

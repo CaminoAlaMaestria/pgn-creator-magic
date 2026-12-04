@@ -28,6 +28,12 @@ describe("matchPoints", () => {
     expect(p).toBeGreaterThanOrEqual(20);
     expect(p).toBeLessThanOrEqual(40);
   });
+  it("in strict mode (0.9) a non-confusable substitution scores nothing but a confusion still matches", () => {
+    // h6 leído como f6 no debe puntuar: no es una confusión manuscrita conocida.
+    expect(matchPoints("f6", ["h6"], "es", 0.9).points).toBe(0);
+    // c/e sí son confusión tipográfica manuscrita: debe puntuar.
+    expect(matchPoints("c3", ["e3"], "es", 0.9).points).toBeGreaterThan(0);
+  });
 });
 
 describe("beamSearch", () => {

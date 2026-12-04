@@ -523,6 +523,15 @@ function Index() {
           {alts.length > 1 && (
             <div className="space-y-2 rounded-md border border-border bg-card p-3 text-sm">
               <p className="text-muted-foreground">Lecturas alternativas de la planilla (las jugadas marcadas «corregido» se eligieron por parecido o por una segunda lectura):</p>
+              {(() => {
+                const total = mainMoveTokens(alts[0]!.pgn).length;
+                if (alts[0]!.fixes <= total * 0.3) return null;
+                return (
+                  <p className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-destructive">
+                    ⚠ Baja confianza: {alts[0]!.fixes} de {total} jugadas no coinciden exactamente con la primera lectura de la planilla (se eligieron por parecido). Algunas podrían estar inventadas: repite la foto más cerca, plana y sin manchas —o envíala como archivo, no como foto de WhatsApp—, o revisa jugada a jugada con el reparador de abajo.
+                  </p>
+                );
+              })()}
               <div className="flex flex-wrap gap-2">{alts.map((a, i) => (
                 <Button key={i} size="sm" variant={pgn.trim() === a.pgn ? "default" : "outline"} onClick={() => { setPgn(a.pgn); setGi(0); }}>
                   Lectura {i + 1} · {a.fixes} corregida{a.fixes === 1 ? "" : "s"}
