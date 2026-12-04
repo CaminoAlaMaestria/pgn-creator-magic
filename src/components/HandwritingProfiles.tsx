@@ -63,6 +63,9 @@ export function HandwritingProfiles({ scoresheet, onScoresheet, selectedId, onSe
         <input type="checkbox" checked={scoresheet} onChange={(e) => onScoresheet(e.target.checked)} className="h-4 w-4 accent-primary" />
         Planilla escrita a mano
       </label>
+      <p className="text-xs text-muted-foreground">
+        Actívala <span className="font-medium">antes de subir</span> fotos de planillas manuscritas (cuadrícula con números de fila y columnas BLANQUES/NEGRES): la lectura se ancla a cada fila numerada y no se inventa ninguna jugada. Sin activarla, la app transcribe diagramas, documentos (PDF, Word, TXT) y PGN.
+      </p>
       {scoresheet && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
