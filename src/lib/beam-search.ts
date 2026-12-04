@@ -2,7 +2,7 @@ import { Chess } from "chess.js";
 
 /** OCR reading of one half-move: up to 3 candidates, best first, as written on the scoresheet. */
 export type PlyCandidates = string[];
-export type Lang = "es" | "en" | "auto";
+export type Lang = "es" | "en" | "auto" | "fr" | "de" | "pt" | "it" | "ru" | "zh" | "hi";
 export type Evaluate = (fen: string) => Promise<number | null>; // centipawns, White's point of view
 export type BeamMove = { san: string; corrected: boolean; read: string; reads?: PlyCandidates };
 export type BeamLine = { moves: BeamMove[]; score: number; fen: string };
@@ -19,8 +19,33 @@ const BLUNDER_PENALTY = 15;
 const CONFUSIONS: [string, string][] = [["a", "d"], ["b", "h"], ["c", "e"], ["1", "7"], ["3", "8"], ["6", "0"], ["C", "G"], ["C", "O"], ["T", "I"], ["T", "J"], ["A", "R"], ["D", "O"], ["D", "P"]];
 const CONF = new Set(CONFUSIONS.flatMap(([x, y]) => [x + y, y + x]));
 
-const ES_TO_EN: Record<string, string> = { C: "N", A: "B", T: "R", D: "Q", R: "K" };
+// Letras de pieza en los idiomas que acepta la escritura manual.
+// Español: R D T A C · Inglés: K Q R B N · Francés: R D T F C · Alemán: K D T L S
+// Italiano/portugués/catalán/gallego: como el español (portugués B=alfil, C=caballo)
+// Ruso: Кр Ф Л С К (Кр = rey) · Chino: 王 后 车 象/相 马
+const LANG_PIECES: Record<string, Record<string, string>> = {
+  es: { R: "K", D: "Q", T: "R", A: "B", C: "N", G: "N" },
+  en: { K: "K", Q: "Q", R: "R", B: "B", N: "N" },
+  fr: { R: "K", D: "Q", T: "R", F: "B", C: "N" },
+  de: { K: "K", D: "Q", T: "R", L: "B", S: "N" },
+  it: { R: "K", D: "Q", T: "R", A: "B", C: "N" },
+  pt: { R: "K", D: "Q", T: "R", B: "B", C: "N" },
+  ru: { "Кр": "K", "Ф": "Q", "Л": "R", "С": "B", "К": "N" },
+  zh: { "王": "K", "后": "Q", "车": "R", "象": "B", "相": "B", "马": "N" },
+  hi: { W: "K", K: "K", Q: "Q", R: "R", B: "B", H: "N", N: "N" },
+};
+const ES_TO_EN: Record<string, string> = LANG_PIECES["es"]!;
 const EN_TO_ES: Record<string, string> = { N: "C", B: "A", R: "T", Q: "D", K: "R" };
+
+/** Cambia el nombre de pieza escrito en cualquier idioma admitido por su letra SAN. */
+export function pieceFromAnyLang(raw: string): string | null {
+  for (const lang of Object.keys(LANG_PIECES)) {
+    for (const [ch, san] of Object.entries(LANG_PIECES[lang]!)) {
+      if (raw.startsWith(ch)) return san;
+    }
+  }
+  return null;
+}
 
 /** Strips syntax that must not count when comparing: check, mate, capture, '=', annotations. */
 export function compareKey(s: string): string {
@@ -68,10 +93,32 @@ export function normalizeMove(raw: string, lang: Lang = "auto"): string[] {
   if (/^O-?O(-?O)?$/i.test(k)) return [/O-?O-?O/i.test(k) ? "O-O-O" : "O-O"];
   const head = k[0]!, rest = k.slice(1).replace(/\s*-\s*/g, "-").replace(/\s+/g, " ");
   const promo = (s: string) => s.replace(/([a-h][18])([CATD])$/, (_, sq: string, pp: string) => sq + (ES_TO_EN[pp] ?? pp));
-  if (!/[A-Z]/.test(head)) return [lang === "en" ? k : promo(k)];
+  const isLatinHead = /[A-Z]/.test(head);
+  // Piezas escritas en alfabetos que no son el latino (Кр, 车, 马…) o palabras.
+  if (!isLatinHead) {
+    // Solo alfabetos no latinos: cirílico (Кр, Ф, Л…) y chino (王, 后, 车…).
+    for (const l of ["ru", "zh"]) {
+      for (const [ch, san] of Object.entries(LANG_PIECES[l]!)) {
+        if (k.startsWith(ch) || k.toLowerCase().startsWith(ch.toLowerCase())) {
+          const tail = k.slice(ch.length);
+          return [san + promo(tail), ...destVariants(tail).map((d) => san + promo(d))];
+        }
+      }
+    }
+  }
+  if (!isLatinHead) return [lang === "en" ? k : promo(k)];
+  // Orden de preferencia: primero la notación indicada, después la contraria
+  // (español ↔ inglés) y al final el resto de idiomas. Así «De2» da dama (es)
+  // antes que dama alemana, y «Re2» prueba Rey y Torre.
   const heads: string[] = [];
-  if (lang !== "en" && ES_TO_EN[head]) heads.push(ES_TO_EN[head]!);
-  if (lang !== "es" && "KQRBN".includes(head)) heads.push(head);
+  const order: string[] = lang === "es" ? ["es", "en"] : lang === "en" ? ["en", "es"] : ["es", "en"];
+  for (const l of order) { const san = LANG_PIECES[l]?.[head]; if (san && !heads.includes(san)) heads.push(san); }
+  if (lang === "auto" || !heads.length) {
+    for (const table of Object.values(LANG_PIECES)) {
+      const san = table[head];
+      if (san && !heads.includes(san)) heads.push(san);
+    }
+  }
   if (!heads.length) heads.push(head);
   const out = new Set<string>();
   for (const h of heads) for (const r of [rest, ...destVariants(rest)]) out.add(h + promo(r));

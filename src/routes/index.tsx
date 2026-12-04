@@ -25,7 +25,20 @@ import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
 import { beamSearch, withMovetext, coverage, normalizeMove } from "@/lib/beam-search";
 import { splitSan } from "@/lib/san-figure";
+import { appendPreservingOld } from "@/lib/pgn-merge";
+import { LanguagePicker, useLang } from "@/components/LanguagePicker";
 import { playUntilError, mainMoveTokens, suggestMoves, resolveManual, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
+import { legendText } from "@/lib/legend-i18n";
+import { tr } from "@/lib/i18n";
+
+/** Traduce los mensajes fijos del reparador (llegan en español desde la librería). */
+function translateRepair(msg: string, lang: Parameters<typeof tr>[0]): string {
+  if (msg.startsWith("Escribe una jugada")) return tr(lang, "escribe_jugada");
+  if (msg.startsWith("La posición no es válida")) return tr(lang, "posicion_invalida");
+  return msg
+    .replace(/es ambigua:/, `${tr(lang, "ambigua")}:`)
+    .replace(/no es una jugada legal aquí \(([0-9]+) jugadas posibles\)/, `${tr(lang, "no_legal")} ($1 ${tr(lang, "jugadas_posibles")})`);
+}
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
@@ -219,6 +232,7 @@ async function fileToPayload(file: File, scoresheet = false) {
 }
 
 function Index() {
+  const { lang, auto, t, reload } = useLang();
   const convert = useServerFn(convertToPgn);
   const aiFens = useRef(new Set<string>());
   const [pgn, setPgn] = useState("");
@@ -351,9 +365,15 @@ function Index() {
           }
         }
       }
-      setPgn(out);
+      if (pgn.trim()) {
+        const merged = appendPreservingOld(pgn, out);
+        setPgn(merged);
+        setGi(Math.max(0, splitGames(merged).length - 1));
+      } else {
+        setPgn(out);
+        setGi(0);
+      }
       setNotes(r.notes);
-      setGi(0);
       toast.success(pgn.trim() ? "Contenido añadido al PGN" : "Conversión completada");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error al convertir");
@@ -428,13 +448,13 @@ function Index() {
               </a>
               <div>
                 <h1 className="font-display text-2xl font-semibold tracking-tight">PGN Scribe</h1>
-                <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Documentos de ajedrez → PGN</p>
+                <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{t("app_sub")}</p>
               </div>
             </div>
             <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2">
-              <Link to="/leyendas" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">⚔️ Duelo de Leyendas</Link>
-              <Link to="/libros" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">📚 Biblioteca</Link>
-              <ThemeToggle />
+              <Link to="/leyendas" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">⚔️ {t("duelo")}</Link>
+              <Link to="/libros" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">📚 {t("biblioteca")}</Link>
+              <div className="flex items-center gap-1"><LanguagePicker lang={lang} auto={auto} onChange={reload} /><ThemeToggle /></div>
             </div>
           </div>
           {pgn && (
@@ -448,7 +468,7 @@ function Index() {
                 }}
                 className="gap-2"
               ><FilePlus className="h-4 w-4" />Nuevo PGN</Button>
-              <Button onClick={download} className="gap-2"><Download className="h-4 w-4" />Descargar .pgn</Button>
+              <Button onClick={download} className="gap-2"><Download className="h-4 w-4" />{t("descargar_pgn")}</Button>
             </div>
           )}
         </div>
@@ -478,15 +498,15 @@ function Index() {
             ) : (
               <div className="flex flex-col items-center gap-3">
                 <FileUp className="h-10 w-10 text-primary" />
-                <p className="font-display text-xl">{pgn.trim() ? "Añade más contenido a este PGN" : "Sube un documento o captura"}</p>
+                <p className="font-display text-xl">{pgn.trim() ? t("sin_contenido") : t("subir")}</p>
                 <p className="text-sm text-muted-foreground">PDF, Word (.docx), TXT o imagen. Arrastra aquí o haz clic.</p>
                 {!scoresheet && (
                   <p className="rounded-md border border-border bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground">
-                    ¿Vas a subir una <span className="font-medium">planilla escrita a mano</span>? Activa «Planilla escrita a mano» (abajo) antes de subirla: la lectura se ancla a los números de fila y no se inventa ninguna jugada.
+                    {t("aviso_planilla")}
                   </p>
                 )}
                 <label onClick={(e) => e.stopPropagation()} className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-                  <Camera className="h-4 w-4" />Hacer foto con la cámara
+                  <Camera className="h-4 w-4" />{t("hacer_foto")}
                   <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }} />
                 </label>
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><ClipboardPaste className="h-3.5 w-3.5" />También puedes pegar una captura con Ctrl+V</p>
@@ -521,7 +541,7 @@ function Index() {
 
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="font-display text-lg">Editor PGN</h2>
+              <h2 className="font-display text-lg">{t("editor_pgn")}</h2>
               <span className="text-xs text-muted-foreground">{games.length} partida(s)</span>
             </div>
             <PgnEditor
@@ -558,7 +578,7 @@ function Index() {
           )}
 
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Button size="sm" variant={editing ? "default" : "outline"} className="gap-1" onClick={() => setEditing((e) => !e)}><Pencil className="h-3 w-3" />{editing ? "Cerrar editor" : "Editar tablero"}</Button>
+            <Button size="sm" variant={editing ? "default" : "outline"} className="gap-1" onClick={() => setEditing((e) => !e)}><Pencil className="h-3 w-3" />{editing ? t("cerrar_editor") : t("editar_tablero")}</Button>
             <select aria-label="Tablero" value={boardStyle.theme} onChange={(e) => updateStyle({ ...boardStyle, theme: e.target.value })} className="ml-auto rounded border border-input bg-background px-2 py-1">
               {BOARD_THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -594,15 +614,15 @@ function Index() {
 
           <div className="flex justify-center gap-2">
             <Button variant="outline" size="icon" title="Primera jugada (Inicio)" onClick={() => { setVarFen(null); setPly(0); }}><ChevronsLeft className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" title="Jugada anterior (←)" onClick={() => { setVarFen(null); setPly((p) => Math.max(0, p - 1)); }}><ChevronLeft className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" title="Jugada siguiente (→)" onClick={() => { setVarFen(null); setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1)); }}><ChevronRight className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" title={t("jugada_anterior")} onClick={() => { setVarFen(null); setPly((p) => Math.max(0, p - 1)); }}><ChevronLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" title={t("jugada_siguiente")} onClick={() => { setVarFen(null); setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1)); }}><ChevronRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="icon" title="Última jugada (Fin)" onClick={() => { setVarFen(null); setPly((game?.fens.length ?? 1) - 1); }}><ChevronsRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="icon" onClick={() => setFlipped((f) => !f)} title="Girar tablero"><RefreshCw className="h-4 w-4" /></Button>
           </div>
 
           {alts.length > 1 && (
             <div className="space-y-2 rounded-md border border-border bg-card p-3 text-sm">
-              <p className="text-muted-foreground">Lecturas alternativas de la planilla (las jugadas marcadas «corregido» se eligieron por parecido o por una segunda lectura):</p>
+              <p className="text-muted-foreground">{t("lecturas_alt_nota")}</p>
               {(() => {
                 const total = mainMoveTokens(alts[0]!.pgn).length;
                 if (alts[0]!.fixes <= total * 0.3) return null;
@@ -631,7 +651,7 @@ function Index() {
               <p className="text-destructive">
                 Jugada ilegal en la {Math.floor(game.sans.length / 2) + 1}{game.sans.length % 2 ? "..." : "."} «{game.repair.written}». Una jugada anterior también puede estar mal leída aunque sea legal. Compáralas con la planilla.
               </p>
-              <label className="block text-xs">Jugada a revisar
+              <label className="block text-xs">{t("jugada_revisar")}
                 <select value={repairAt ?? game.sans.length} onChange={(e) => setRepairAt(Number(e.target.value))} className="ml-2 max-w-full rounded border bg-background p-1 text-foreground">
                   {mainMoveTokens(texts[gi] ?? "").slice(0, game.sans.length + 1).map((t, i) => <option key={t.start} value={i}>{Math.floor(i / 2) + 1}{i % 2 ? "..." : "."} {t.san}{i === game.sans.length ? " (ilegal)" : ""}</option>)}
                 </select>
@@ -650,17 +670,17 @@ function Index() {
                 const apply = (san: string) => {
                   const fixed = cur.slice(0, tok.start) + san + cur.slice(tok.end);
                   setPgn((p) => p.replace(cur, () => fixed)); setRepairAt(null); setManual("");
-                  toast.success(`Cambiado «${tok.san}» por ${san}. Comprueba la planilla.`);
+                  toast.success(`${t("cambiado")} «${tok.san}» ${t("por")} ${san}. ${t("comprueba_planilla")}`);
                 };
                 const applyManual2 = () => {
                   const r = resolveManual(before, manual);
-                  if ("error" in r) { toast.error(r.error); return; }
+                  if ("error" in r) { toast.error(translateRepair(r.error, lang)); return; }
                   apply(r.san);
                 };
                 const legalsHere2 = (() => { try { return new Chess(before).moves(); } catch { return []; } })();
                 return (
                   <div className="space-y-2">
-                    <p className="text-xs font-medium">Esta jugada se leyó «{tok.san}»{aiReads.length ? ". Otras lecturas de la planilla:" : "."}</p>
+                    <p className="text-xs font-medium">{t("jugada_leida")} «{tok.san}»{aiReads.length ? ` · ${t("ver_lecturas")}:` : "."}</p>
                     <div className="flex flex-wrap gap-2">
                       {aiReads.map((r) => (
                         <Button key={r} size="sm" variant="secondary" title={`Usar esta lectura tal cual está escrita (${r})`} onClick={() => apply(r)}>
@@ -674,20 +694,20 @@ function Index() {
                       ))}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir la jugada a mano (p. ej. Cg5 o gxf6)"
+                      <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t("escribir_mano")}
                         onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) applyManual2(); }}
                         className="w-48 rounded border bg-background p-1 text-xs" />
-                      <Button size="sm" disabled={!manual.trim()} onClick={applyManual2}>Aplicar</Button>
+                      <Button size="sm" disabled={!manual.trim()} onClick={applyManual2}>{t("aplicar")}</Button>
                       <select value="" onChange={(e) => { if (e.target.value) apply(e.target.value); }} title="Todas las jugadas legales en esta posición"
                         className="max-w-[11rem] rounded border bg-background p-1 text-xs">
-                        <option value="">Ver todas las legales ({legalsHere2.length})…</option>
+                        <option value="">{t("ver_todas")} ({legalsHere2.length})…</option>
                         {legalsHere2.map((m) => <option key={m} value={m}>{m}</option>)}
                       </select>
                     </div>
                   </div>
                 );
               })()}
-              <p className="text-xs text-muted-foreground">Sugerencias orientativas por parecido y legalidad; no se basan en la imagen ni son probabilidades. Puedes editar cualquier jugada a mano.</p>
+              <p className="text-xs text-muted-foreground">{t("aviso_ilegal")}</p>
             </div>
           ) : (
             <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -717,24 +737,24 @@ function Index() {
             const applyAt = (san: string) => {
               const fixed = cur.slice(0, tok.start) + san + cur.slice(tok.end);
               setPgn((p) => p.replace(cur, () => fixed)); setPickAt(null); setManual("");
-              toast.success(`Cambiado «${tok.san}» por ${san}. Comprueba la planilla.`);
+              toast.success(`${t("cambiado")} «${tok.san}» ${t("por")} ${san}. ${t("comprueba_planilla")}`);
             };
             // Escribir a mano: se traduce (español→inglés) y se valida como jugada legal.
             const applyManual = () => {
               if (!beforeFen) return;
               const r = resolveManual(beforeFen, manual);
-              if ("error" in r) { toast.error(r.error); return; }
+              if ("error" in r) { toast.error(translateRepair(r.error, lang)); return; }
               applyAt(r.san);
             };
             const legalsHere = beforeFen ? (() => { try { return new Chess(beforeFen).moves(); } catch { return []; } })() : [];
             return (
               <div className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
                 <p className="font-medium">
-                  Jugada {Math.floor(pickAt / 2) + 1}{pickAt % 2 ? "…" : "."} — se transcribió «{tok.san}»
+                  {t("jugada_n")} {Math.floor(pickAt / 2) + 1}{pickAt % 2 ? "…" : "."} — {t("se_transcribio")} «{tok.san}»
                 </p>
                 {aiReads2.length > 0 && (
                   <>
-                    <p className="text-xs text-muted-foreground">Otras lecturas de la planilla para esta casilla:</p>
+                    <p className="text-xs text-muted-foreground">{t("ver_lecturas")}:</p>
                     <div className="flex flex-wrap gap-2">
                       {aiReads2.map((r, k) => <Button key={r} size="sm" variant="secondary" onClick={() => applyAt(r)} title={r}><span className="text-base leading-none">{splitSan(r, pickAt % 2 === 0, "es").glyph}</span>{splitSan(r, pickAt % 2 === 0, "es").rest}</Button>)}
                     </div>
@@ -742,23 +762,23 @@ function Index() {
                 )}
                 {alts2.length > 0 && (
                   <>
-                    <p className="text-xs text-muted-foreground">Jugadas legales parecidas:</p>
+                    <p className="text-xs text-muted-foreground">{t("parecidas")}</p>
                     <div className="flex flex-wrap gap-2">
                       {alts2.map((a2) => <Button key={a2.san} size="sm" variant="outline" onClick={() => applyAt(a2.san)} title={a2.san}><span className="text-base leading-none">{splitSan(a2.san, pickAt % 2 === 0).glyph}</span>{splitSan(a2.san, pickAt % 2 === 0).rest}</Button>)}
                     </div>
                   </>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir a mano (p. ej. Cg5 o gxf6)"
+                  <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t("escribir_mano")}
                     onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) applyManual(); }}
                     className="w-48 rounded border bg-background p-1 text-xs" />
-                  <Button size="sm" disabled={!manual.trim()} onClick={applyManual}>Aplicar</Button>
+                  <Button size="sm" disabled={!manual.trim()} onClick={applyManual}>{t("aplicar")}</Button>
                   <select value="" onChange={(e) => { if (e.target.value) applyAt(e.target.value); }} title="Todas las jugadas legales en esta posición"
                     className="max-w-[11rem] rounded border bg-background p-1 text-xs">
-                    <option value="">Ver todas las legales ({legalsHere.length})…</option>
+                    <option value="">{t("ver_todas")} ({legalsHere.length})…</option>
                     {legalsHere.map((m) => <option key={m} value={m}>{m}</option>)}
                   </select>
-                  <Button size="sm" variant="ghost" onClick={() => setPickAt(null)}>Cerrar</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setPickAt(null)}>{t("cerrar")}</Button>
                 </div>
               </div>
             );

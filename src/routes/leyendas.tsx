@@ -1,4 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { LanguagePicker, useLang } from "@/components/LanguagePicker";
+import { legendText, legendQuote, legendBio } from "@/lib/legend-i18n";
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { ArrowLeft, Copy, Download, Lock, RefreshCw, Swords, Volume2, VolumeX, Medal } from "lucide-react";
@@ -57,6 +59,7 @@ export const Route = createFileRoute("/leyendas")({
 });
 
 function LegendsPage() {
+  const { lang, auto, t, reload } = useLang();
   const [progress, setProgress] = useState<Progress>({ unlocked: 1, record: {} });
   const [rival, setRival] = useState<Legend | null>(null);
   const [game, setGame] = useState(() => new Chess());
@@ -81,7 +84,7 @@ function LegendsPage() {
     fresh.header("Event", "Duelo de leyendas", "White", "Jugador", "Black", next.name, "Result", "*");
     recorded.current = false;
     setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null);
-    speak(`${next.name}: ${next.quote}`, FEMALE_LEGENDS.includes(next.name));
+    speak(`${next.name}: ${legendQuote(lang, next)}`, FEMALE_LEGENDS.includes(next.name));
   }
 
   function finish(next: Chess) {
@@ -92,8 +95,8 @@ function LegendsPage() {
     const updated = applyResult(progress, rival.n, won ? "w" : lost ? "l" : "d");
     saveProgress(updated); setProgress(updated);
     next.header("Result", won ? "1-0" : lost ? "0-1" : "1/2-1/2");
-    setResult(won ? "¡Victoria!" : lost ? "Derrota" : "Tablas");
-    if (won) { setMedal(rival); setReward(makeRewardCode(rival.n)); speak(`¡Enhorabuena! Has vencido a ${rival.name}. ${BIOS[rival.n - 1] ?? ""}`, FEMALE_LEGENDS.includes(rival.name)); }
+    setResult(won ? legendText(lang, "victoria") : lost ? legendText(lang, "derrota") : legendText(lang, "tablas"));
+    if (won) { setMedal(rival); setReward(makeRewardCode(rival.n)); speak(`${legendText(lang, "enhorabuena")} ${rival.name}. ${legendBio(lang, rival.n)}`, FEMALE_LEGENDS.includes(rival.name)); }
   }
 
   function play(square: string) {
@@ -171,7 +174,7 @@ function LegendsPage() {
     <header className="border-b border-border">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-5">
         <div className="flex items-center gap-3"><img src="/icon-512.png" alt="" width={40} height={40} className="rounded-md" /><h1 className="font-display text-2xl font-semibold">Duelo de leyendas</h1></div>
-        <Button asChild variant="outline"><Link to="/"><ArrowLeft />Volver a PGN Scribe</Link></Button>
+        <div className="flex items-center gap-2"><LanguagePicker lang={lang} auto={auto} onChange={reload} /><Button asChild variant="outline"><Link to="/"><ArrowLeft />{t("volver_app")}</Link></Button></div>
       </div>
     </header>
     <main className="mx-auto max-w-7xl px-6 py-8">
@@ -201,8 +204,8 @@ function LegendsPage() {
             <p className="text-xs text-muted-foreground">Era {medal.era} · {ERAS[medal.era - 1]} · Nivel {medal.n}</p>
             <p className="text-sm">{BIOS[medal.n - 1]}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" onClick={() => speak(BIOS[medal.n - 1] ?? "", FEMALE_LEGENDS.includes(medal.name))}><Volume2 />Volver a escuchar</Button>
-              {LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />Siguiente rival</Button>}
+              <Button variant="outline" onClick={() => speak(legendBio(lang, medal.n), FEMALE_LEGENDS.includes(medal.name))}><Volume2 />{t("volver_escuchar")}</Button>
+              {LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />{t("siguiente_rival")}</Button>}
             </div>
             {reward && <div className="space-y-2 text-left">
               <p className="text-sm font-semibold">Código de mejora para Diagonal</p>
@@ -214,12 +217,12 @@ function LegendsPage() {
             </div>}
           </div>}
           <p role="status" className="font-semibold">{result || (thinking ? `${rival.name} está pensando…` : game.turn() === "w" ? (game.isCheck() ? "Estás en jaque · Tu turno" : "Tu turno · Blancas") : "Turno de las negras")}</p>
-          {engineError && <div role="alert" className="space-y-2 text-destructive"><p>{engineError}</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}><RefreshCw />Reintentar jugada</Button></div>}
-          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => start(rival)}><RefreshCw />Nueva partida</Button><Button variant="outline" disabled={!game.history().length} onClick={download}><Download />Descargar PGN</Button></div>
+          {engineError && <div role="alert" className="space-y-2 text-destructive"><p>{engineError}</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}><RefreshCw />{t("reintentar")}</Button></div>}
+          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => start(rival)}><RefreshCw />{t("nueva_partida")}</Button><Button variant="outline" disabled={!game.history().length} onClick={download}><Download />{t("descargar_pgn_duelo")}</Button></div>
           <p className="max-h-60 overflow-auto break-words font-mono text-sm" aria-label="Jugadas de la partida">{game.history().map((san, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}${san}`).join(" ")}</p>
         </div>
       </section>}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-2xl">Elige tu rival</h2><span className="text-sm text-muted-foreground">{Math.min(progress.unlocked, 40)} / 40 desbloqueados</span></div>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-2xl">{t("elige_rival")}</h2><span className="text-sm text-muted-foreground">{Math.min(progress.unlocked, 40)} / 40 desbloqueados</span></div>
       {ERAS.map((era, i) => <section key={era} className="mb-8">
         <h3 className="mb-3 font-display text-xl">Era {i + 1} · {era}</h3>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
