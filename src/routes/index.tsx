@@ -240,6 +240,23 @@ function Index() {
   useEffect(() => { if (gi >= games.length) setGi(0); }, [games.length, gi]);
   useEffect(() => { setVarFen(null); setPly(game ? game.fens.length - 1 : 0); }, [gi, pgn]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Escritorio: moverse por la partida con las flechas del teclado.
+  // Se ignora cuando el foco está en un campo de texto (editor PGN, filtros, etc.).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.key === "ArrowLeft") { e.preventDefault(); setVarFen(null); setPly((p) => Math.max(0, p - 1)); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); setVarFen(null); setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1)); }
+      else if (e.key === "Home") { e.preventDefault(); setVarFen(null); setPly(0); }
+      else if (e.key === "End") { e.preventDefault(); setVarFen(null); setPly((game?.fens.length ?? 1) - 1); }
+      else if (e.key === "ArrowUp" && games.length > 1) { e.preventDefault(); setGi((i) => Math.max(0, i - 1)); }
+      else if (e.key === "ArrowDown" && games.length > 1) { e.preventDefault(); setGi((i) => Math.min(games.length - 1, i + 1)); }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [game, games.length]);
+
   async function handleFile(file: File) {
     setBusy(true);
     setPendingExample(null); setReviewed(false); setAlts([]);
@@ -518,10 +535,10 @@ function Index() {
           <div className="mx-auto max-w-[520px]"><ChessBoard fen={blind ? "8/8/8/8/8/8/8/8 w - - 0 1" : fen} flipped={flipped} style={boardStyle} arrow={best} marks={curMarks.marks} arrows={curMarks.arrows} /></div>
 
           <div className="flex justify-center gap-2">
-            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly(0); }}><ChevronsLeft className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly((p) => Math.max(0, p - 1)); }}><ChevronLeft className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1)); }}><ChevronRight className="h-4 w-4" /></Button>
-            <Button variant="outline" size="icon" onClick={() => { setVarFen(null); setPly((game?.fens.length ?? 1) - 1); }}><ChevronsRight className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" title="Primera jugada (Inicio)" onClick={() => { setVarFen(null); setPly(0); }}><ChevronsLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" title="Jugada anterior (←)" onClick={() => { setVarFen(null); setPly((p) => Math.max(0, p - 1)); }}><ChevronLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" title="Jugada siguiente (→)" onClick={() => { setVarFen(null); setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1)); }}><ChevronRight className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" title="Última jugada (Fin)" onClick={() => { setVarFen(null); setPly((game?.fens.length ?? 1) - 1); }}><ChevronsRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="icon" onClick={() => setFlipped((f) => !f)} title="Girar tablero"><RefreshCw className="h-4 w-4" /></Button>
           </div>
 
