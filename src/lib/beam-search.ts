@@ -24,24 +24,57 @@ const EN_TO_ES: Record<string, string> = { N: "C", B: "A", R: "T", Q: "D", K: "R
 
 /** Strips syntax that must not count when comparing: check, mate, capture, '=', annotations. */
 export function compareKey(s: string): string {
-  return s.trim().replace(/[!?]+$/, "").replace(/0/g, "O").replace(/[+#x:=]/g, "").replace(/e\.?p\.?$/i, "");
+  // Nota: los separadores internos (guion, espacio, punto) se conservan aquí porque
+  // distinguen la notación de destino «C a e7»; normalizeMove los trata aparte.
+  return s.trim().replace(/[!?]+$/, "").replace(/0/g, "O").replace(/[+#x:=]/g, "").replace(/e\.?p\.?$/i, "").replace(/\s+/g, " ");
 }
 
 /**
  * English SAN keys a written move may mean. Uppercase first letter is a piece (lowercase a-h is a pawn file),
  * so "A" = Alfil but "axb5" = pawn. In Spanish "R" is Rey; with "auto" both Rey and Torre are tried.
  */
+const DEST_SQUARE = /^[a-h][1-8]$/;
+
+/**
+ * Variantes de lo escrito tras la letra de pieza, para la notación española de destino:
+ * "e7" (directo), "ge7"/"g-e7" (columna de salida + destino), "ae7"/"a-e7" (la "a" puede
+ * ser la preposición «a» → solo destino), "1e7" (fila de salida + destino) y "e2e4"
+ * (casilla de salida + destino). Devuelve los sufijos SAN candidatos.
+ */
+function destVariants(rest: string): string[] {
+  const r = rest.replace(/[-.\s]/g, "");
+  const out: string[] = [];
+  const push = (v: string) => { if (v && !out.includes(v)) out.push(v); };
+  // También se devuelve siempre la variante de destino puro: la planilla suele omitir
+  // (o variar) la desambiguación y el destino es lo único fiable (Cg-e7 → Ne7).
+  if (DEST_SQUARE.test(r)) { push(r); return out; }
+  if (r.length === 3) {
+    const a = r[0]!, sq = r.slice(1);
+    if (!DEST_SQUARE.test(sq)) return out;
+    push(sq);
+    if (/[a-h]/.test(a)) push(a + sq);
+    return out;
+  }
+  if (r.length === 4 && DEST_SQUARE.test(r.slice(0, 2)) && DEST_SQUARE.test(r.slice(2))) {
+    push(r.slice(2));
+    return out;
+  }
+  return out;
+}
+
 export function normalizeMove(raw: string, lang: Lang = "auto"): string[] {
   const k = compareKey(raw);
   if (!k) return [];
   if (/^O-?O(-?O)?$/i.test(k)) return [/O-?O-?O/i.test(k) ? "O-O-O" : "O-O"];
-  const head = k[0]!, rest = k.slice(1);
-  const promo = (s: string) => s.replace(/([a-h][18])([CATD])$/, (_, sq: string, p: string) => sq + (ES_TO_EN[p] ?? p));
+  const head = k[0]!, rest = k.slice(1).replace(/\s*-\s*/g, "-").replace(/\s+/g, " ");
+  const promo = (s: string) => s.replace(/([a-h][18])([CATD])$/, (_, sq: string, pp: string) => sq + (ES_TO_EN[pp] ?? pp));
   if (!/[A-Z]/.test(head)) return [lang === "en" ? k : promo(k)];
+  const heads: string[] = [];
+  if (lang !== "en" && ES_TO_EN[head]) heads.push(ES_TO_EN[head]!);
+  if (lang !== "es" && "KQRBN".includes(head)) heads.push(head);
+  if (!heads.length) heads.push(head);
   const out = new Set<string>();
-  if (lang !== "en" && ES_TO_EN[head]) out.add(ES_TO_EN[head] + promo(rest));
-  if (lang !== "es" && "KQRBN".includes(head)) out.add(k);
-  if (!out.size) out.add(k);
+  for (const h of heads) for (const r of [rest, ...destVariants(rest)]) out.add(h + promo(r));
   return [...out];
 }
 
@@ -60,13 +93,23 @@ export function visualDistance(a: string, b: string): number {
 }
 
 /** Best OCR match points for a legal SAN against the candidates; 0 means no reasonable similarity. */
+/** Pieza + casilla de destino, sin desambiguación: «Nge7» y «Ne7» → «Ne7». */
+function pieceDest(s: string): string | null {
+  const m = /^([KQRBN])(?:[a-h1-8])?([a-h][1-8])/.exec(s);
+  return m ? m[1]! + m[2]! : null;
+}
+
 export function matchPoints(san: string, cands: PlyCandidates, lang: Lang, maxDist = 1.5): { points: number; exactRank: number } {
   const key = compareKey(san);
   const esKey = key.replace(/^[KQRBN]/, (p) => EN_TO_ES[p] ?? p);
+  const pd = pieceDest(key);
   let best = 0, exactRank = -1;
   cands.slice(0, 3).forEach((c, i) => {
     const norm = normalizeMove(c, lang);
     if (norm.includes(key)) { if (RANK_POINTS[i]! > best) { best = RANK_POINTS[i]!; exactRank = i; } return; }
+    // Misma pieza y misma casilla de destino: la planilla escribió la jugada sin (o con
+    // otra) desambiguación, p. ej. «C a e7» = Nge7/Nce7. Se acepta como lectura fiel.
+    if (pd && norm.some((n) => pieceDest(n) === pd)) { if (70 - i * 10 > best) { best = 70 - i * 10; exactRank = i; } return; }
     const raw = compareKey(c);
     const dist = Math.min(...norm.map((n) => visualDistance(n, key)), visualDistance(raw, esKey), visualDistance(raw, key));
     if (dist <= maxDist) best = Math.max(best, Math.round(40 - (dist / maxDist) * 20) - i * 2);
@@ -80,8 +123,11 @@ function expand(s: State, cands: PlyCandidates, lang: Lang, maxDist: number) {
   return c.moves().flatMap((san) => {
     const { points, exactRank } = matchPoints(san, cands, lang, maxDist);
     if (points <= 0) return [];
+    // Si coincide con un candidato, se muestra ESE texto leído (no el primer candidato,
+    // que puede ser la lectura errónea); si no coincide con ninguno, se marca corregido.
+    const shown = exactRank >= 0 ? (cands[exactRank] ?? read) : read;
     const after = new Chess(s.fen); after.move(san);
-    return [{ parent: s, state: { fen: after.fen(), history: [...s.history, { san, corrected: exactRank !== 0, read }], score: s.score + points } as State, exact0: exactRank === 0, exact: exactRank >= 0 }];
+    return [{ parent: s, state: { fen: after.fen(), history: [...s.history, { san, corrected: exactRank !== 0, read: shown }], score: s.score + points } as State, exact0: exactRank === 0, exact: exactRank >= 0 }];
   });
 }
 
@@ -98,9 +144,10 @@ export async function beamSearch(plies: PlyCandidates[], opts: { startFen?: stri
     // Estricto: solo diferencias del tamaño de las confusiones manuscritas (≤0.9).
     // Una sustitución no confundible (p. ej. h6 leído como f6) ya no puntúa: así el
     // haz no completa con jugadas "parecidas" lo que la planilla no dice.
-    let kids = beam.flatMap((s) => expand(s, cands, lang, 0.9));
-    // Every branch died: relax similarity once so the game keeps going (marked as corrected).
-    if (!kids.length) kids = beam.flatMap((s) => expand(s, cands, lang, 3));
+    const kids = beam.flatMap((s) => expand(s, cands, lang, 0.9));
+    // Ninguna jugada legal se parece a lo escrito: NO se coloca una jugada cualquiera
+    // (eso inventaba jugadas, p. ej. sustituir un O-O legible por Qd7). La partida
+    // se detiene aquí y la interfaz avisa de dónde y por qué.
     if (!kids.length) break;
     kids.sort((a, b) => b.state.score - a.state.score);
     // Engine check only when the step is ambiguous among the leading branches,
@@ -127,6 +174,13 @@ export async function beamSearch(plies: PlyCandidates[], opts: { startFen?: stri
     }
   }
   return beam.slice(0, opts.keep ?? 3).map((s) => ({ moves: s.history, score: s.score, fen: s.fen }));
+}
+
+/** Cuántas casillas se leyeron y en cuántas se pudo colocar una jugada legal. */
+export function coverage(plies: PlyCandidates[], lines: BeamLine[]): { read: number; placed: number; stoppedAt: number | null } {
+  const read = (plies ?? []).filter((p) => Array.isArray(p) && p.some((c) => String(c ?? "").trim())).length;
+  const placed = lines[0]?.moves.length ?? 0;
+  return { read, placed, stoppedAt: placed < read ? placed : null };
 }
 
 /** Movetext with {corregido} after moves taken from a secondary or fuzzy reading. */

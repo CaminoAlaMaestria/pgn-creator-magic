@@ -23,7 +23,7 @@ import { OpeningTree } from "@/components/OpeningTree";
 import { insertAnalysis, marksAt, setMarksAt, type AnalysisLine } from "@/lib/engine-pgn";
 import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
-import { beamSearch, withMovetext } from "@/lib/beam-search";
+import { beamSearch, withMovetext, coverage } from "@/lib/beam-search";
 import { playUntilError, mainMoveTokens, suggestMoves, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
@@ -83,7 +83,7 @@ type Alt = { pgn: string; score: number; fixes: number };
  *  `doc` es el PGN completo (puede contener otras partidas en modo fusión): cada lectura
  *  alternativa se devuelve sobre el documento entero. Null si la versión de la IA es
  *  al menos tan larga como la reconstrucción fiel. */
-async function reconstructGame(plies: string[][], gameText: string, doc: string): Promise<{ pgn: string; alts: Alt[] } | null> {
+async function reconstructGame(plies: string[][], gameText: string, doc: string): Promise<{ pgn: string; alts: Alt[]; stop?: string } | null> {
   const { analyzeOnce } = await import("@/lib/engine-once");
   const evaluate = (f: string) => Promise.race([analyzeOnce(f, 7).then((l) => l?.cp ?? null), new Promise<null>((res) => setTimeout(() => res(null), 3000))]);
   const startFen = /\[FEN "([^"]+)"\]/.exec(gameText)?.[1];
@@ -92,7 +92,15 @@ async function reconstructGame(plies: string[][], gameText: string, doc: string)
   if (!lines[0] || lines[0].moves.length < aiLegal) return null;
   const wrap = (gamePgn: string) => (gamePgn === doc || !doc.includes(gameText) ? gamePgn : doc.replace(gameText, () => gamePgn));
   const alts: Alt[] = lines.map((l) => { const g = withMovetext(gameText, l); return { pgn: wrap(g), score: l.score, fixes: l.moves.filter((m) => m.corrected).length }; });
-  return { pgn: alts[0]!.pgn, alts };
+  // Aviso honesto: la lectura se detuvo porque la casilla escrita no encaja con ninguna jugada legal.
+  const cov = coverage(plies, lines);
+  let stop: string | undefined;
+  if (cov.stoppedAt !== null && cov.read > cov.placed) {
+    const missed = plies[cov.placed];
+    const written = (missed ?? []).filter((c) => String(c ?? "").trim()).map((c) => `«${c}»`).join(" / ");
+    stop = `Lectura detenida en la casilla ${cov.placed + 1} de ${cov.read}${written ? ` (escrito: ${written})` : ""}: según lo leído en las filas anteriores, ahí no hay ninguna jugada legal que se parezca a lo escrito. No se ha inventado nada a partir de ahí. Revisa las filas cercanas con el reparador — muchas veces la letra dudosa está en una jugada ANTERIOR, no en esa.`;
+  }
+  return { pgn: alts[0]!.pgn, alts, ...(stop ? { stop } : {}) };
 }
 
 function parseGame(text: string): Game {
@@ -227,6 +235,7 @@ function Index() {
   const [referenceEnabled, setReferenceEnabled] = useState(true);
   const [repairAt, setRepairAt] = useState<number | null>(null);
   const [alts, setAlts] = useState<{ pgn: string; score: number; fixes: number }[]>([]);
+  const [stopNote, setStopNote] = useState("");
   useEffect(() => { setReviewed(false); setRepairAt(null); }, [pgn]);
   useEffect(() => { loadExamples().then(setExamples).catch(() => toast.error("No se pudieron leer los ejemplos de letra guardados.")); }, []);
   async function updateExamples(next: HandwritingExample[]) {
@@ -298,7 +307,7 @@ function Index() {
 
   async function handleFile(file: File) {
     setBusy(true);
-    setPendingExample(null); setReviewed(false); setAlts([]);
+    setPendingExample(null); setReviewed(false); setAlts([]); setStopNote("");
     setFileName(file.name);
     setPreview(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
     try {
@@ -328,6 +337,7 @@ function Index() {
           const rec = await reconstructGame(r.plies, target, out);
           if (rec) {
             setAlts(rec.alts);
+            setStopNote(rec.stop ?? "");
             out = rec.pgn;
           }
         }
@@ -598,6 +608,12 @@ function Index() {
                   Lectura {i + 1} · {a.fixes} corregida{a.fixes === 1 ? "" : "s"}
                 </Button>
               ))}</div>
+            </div>
+          )}
+
+          {stopNote && (
+            <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-sm text-amber-800 dark:text-amber-200">
+              ✋ {stopNote}
             </div>
           )}
 
