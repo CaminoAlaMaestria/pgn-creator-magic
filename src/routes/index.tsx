@@ -241,6 +241,7 @@ function Index() {
   const [stopNote, setStopNote] = useState("");
   const [reads, setReads] = useState<string[][]>([]);
   const [manual, setManual] = useState("");
+  const [pickAt, setPickAt] = useState<number | null>(null);
   useEffect(() => { setReviewed(false); setRepairAt(null); }, [pgn]);
   useEffect(() => { loadExamples().then(setExamples).catch(() => toast.error("No se pudieron leer los ejemplos de letra guardados.")); }, []);
   async function updateExamples(next: HandwritingExample[]) {
@@ -682,11 +683,58 @@ function Index() {
               <MoveLine
                 nodes={tree}
                 activeFen={varFen ?? (ply > 0 ? game?.fens[ply] : undefined)}
-                onPick={(n, main, idx) => { if (main) { setVarFen(null); setPly(idx + 1); } else setVarFen(n.fen); }}
+                onPick={(n, main, idx) => { setPickAt(main ? idx : null); if (main) { setVarFen(null); setPly(idx + 1); } else setVarFen(n.fen); }}
                 main
               />
             </div>
-          ) : game && game.sans.length > 0 && (
+          ) : null}
+
+          {pickAt !== null && (() => {
+            const cur = texts[gi] ?? "";
+            const tokens = mainMoveTokens(cur);
+            const tok = tokens[pickAt];
+            if (!tok) return null;
+            const aiReads2 = (reads[pickAt] ?? []).filter((r) => r && r !== tok.san);
+            const beforeFen = game?.fens[pickAt];
+            const alts2 = beforeFen ? suggestMoves(beforeFen, tok.san, tokens.slice(pickAt + 1).map((t) => t.san), 4).filter((x) => x.san !== tok.san) : [];
+            const applyAt = (san: string) => {
+              const fixed = cur.slice(0, tok.start) + san + cur.slice(tok.end);
+              setPgn((p) => p.replace(cur, () => fixed)); setPickAt(null); setManual("");
+              toast.success(`Cambiado «${tok.san}» por ${san}. Comprueba la planilla.`);
+            };
+            return (
+              <div className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
+                <p className="font-medium">
+                  Jugada {Math.floor(pickAt / 2) + 1}{pickAt % 2 ? "…" : "."} — se transcribió «{tok.san}»
+                </p>
+                {aiReads2.length > 0 && (
+                  <>
+                    <p className="text-xs text-muted-foreground">Otras lecturas de la planilla para esta casilla:</p>
+                    <div className="flex flex-wrap gap-2">
+                      {aiReads2.map((r) => <Button key={r} size="sm" variant="secondary" onClick={() => applyAt(r)}>{r}</Button>)}
+                    </div>
+                  </>
+                )}
+                {alts2.length > 0 && (
+                  <>
+                    <p className="text-xs text-muted-foreground">Jugadas legales parecidas:</p>
+                    <div className="flex flex-wrap gap-2">
+                      {alts2.map((a2) => <Button key={a2.san} size="sm" variant="outline" onClick={() => applyAt(a2.san)}>{a2.san}</Button>)}
+                    </div>
+                  </>
+                )}
+                <div className="flex items-center gap-2">
+                  <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir a mano (p. ej. Cg5)"
+                    onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) applyAt(manual.trim()); }}
+                    className="w-44 rounded border bg-background p-1 text-xs" />
+                  <Button size="sm" disabled={!manual.trim()} onClick={() => applyAt(manual.trim())}>Aplicar</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setPickAt(null)}>Cerrar</Button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {game && game.sans.length > 0 && (
             <div className="max-h-56 overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-sm leading-7">
               {game.sans.map((san, i) => (
                 <span key={i}>

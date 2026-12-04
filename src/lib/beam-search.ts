@@ -112,6 +112,9 @@ export function matchPoints(san: string, cands: PlyCandidates, lang: Lang, maxDi
   cands.slice(0, 3).forEach((c, i) => {
     const norm = normalizeMove(c, lang);
     if (norm.includes(key) || norm.some((n) => collapse(n) === keyC)) { if (RANK_POINTS[i]! > best) { best = RANK_POINTS[i]!; exactRank = i; } return; }
+    // Mayúscula/minúscula del OCR: «A6» para el peón a6 no es «Alfil 6».
+    // Solo para jugadas de peón (la clave empieza por columna minúscula), nunca para piezas.
+    if (/^[a-h]/.test(keyC) && norm.some((n) => collapse(n).toLowerCase() === keyC)) { if (RANK_POINTS[i]! > best) { best = RANK_POINTS[i]!; exactRank = i; } return; }
     // Misma pieza y misma casilla de destino: la planilla escribió la jugada sin (o con
     // otra) desambiguación, p. ej. «C a e7» = Nge7/Nce7. Se acepta como lectura fiel.
     if (pd && norm.some((n) => pieceDest(n) === pd)) { if (70 - i * 10 > best) { best = 70 - i * 10; exactRank = i; } return; }
