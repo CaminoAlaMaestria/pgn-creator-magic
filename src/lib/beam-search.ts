@@ -4,7 +4,7 @@ import { Chess } from "chess.js";
 export type PlyCandidates = string[];
 export type Lang = "es" | "en" | "auto";
 export type Evaluate = (fen: string) => Promise<number | null>; // centipawns, White's point of view
-export type BeamMove = { san: string; corrected: boolean; read: string };
+export type BeamMove = { san: string; corrected: boolean; read: string; reads?: PlyCandidates };
 export type BeamLine = { moves: BeamMove[]; score: number; fen: string };
 type State = { fen: string; history: BeamMove[]; score: number };
 
@@ -103,10 +103,15 @@ export function matchPoints(san: string, cands: PlyCandidates, lang: Lang, maxDi
   const key = compareKey(san);
   const esKey = key.replace(/^[KQRBN]/, (p) => EN_TO_ES[p] ?? p);
   const pd = pieceDest(key);
+  // Forma «colapsada» sin espacios/guiones/puntos: «a 6» y «a-6» son «a6».
+  // Sin esto, un espacio del OCR hacía perder la coincidencia exacta y ganaba
+  // por parecido otra casilla (caso real: 4...a6 leído «a 6» acababa en d6).
+  const collapse = (t: string) => t.replace(/[\s.\-]/g, "");
+  const keyC = collapse(key);
   let best = 0, exactRank = -1;
   cands.slice(0, 3).forEach((c, i) => {
     const norm = normalizeMove(c, lang);
-    if (norm.includes(key)) { if (RANK_POINTS[i]! > best) { best = RANK_POINTS[i]!; exactRank = i; } return; }
+    if (norm.includes(key) || norm.some((n) => collapse(n) === keyC)) { if (RANK_POINTS[i]! > best) { best = RANK_POINTS[i]!; exactRank = i; } return; }
     // Misma pieza y misma casilla de destino: la planilla escribió la jugada sin (o con
     // otra) desambiguación, p. ej. «C a e7» = Nge7/Nce7. Se acepta como lectura fiel.
     if (pd && norm.some((n) => pieceDest(n) === pd)) { if (70 - i * 10 > best) { best = 70 - i * 10; exactRank = i; } return; }
@@ -127,7 +132,7 @@ function expand(s: State, cands: PlyCandidates, lang: Lang, maxDist: number) {
     // que puede ser la lectura errónea); si no coincide con ninguno, se marca corregido.
     const shown = exactRank >= 0 ? (cands[exactRank] ?? read) : read;
     const after = new Chess(s.fen); after.move(san);
-    return [{ parent: s, state: { fen: after.fen(), history: [...s.history, { san, corrected: exactRank !== 0, read: shown }], score: s.score + points } as State, exact0: exactRank === 0, exact: exactRank >= 0 }];
+    return [{ parent: s, state: { fen: after.fen(), history: [...s.history, { san, corrected: exactRank !== 0, read: shown, reads: cands }], score: s.score + points } as State, exact0: exactRank === 0, exact: exactRank >= 0 }];
   });
 }
 

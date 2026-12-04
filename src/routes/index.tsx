@@ -83,7 +83,7 @@ type Alt = { pgn: string; score: number; fixes: number };
  *  `doc` es el PGN completo (puede contener otras partidas en modo fusión): cada lectura
  *  alternativa se devuelve sobre el documento entero. Null si la versión de la IA es
  *  al menos tan larga como la reconstrucción fiel. */
-async function reconstructGame(plies: string[][], gameText: string, doc: string): Promise<{ pgn: string; alts: Alt[]; stop?: string } | null> {
+async function reconstructGame(plies: string[][], gameText: string, doc: string): Promise<{ pgn: string; alts: Alt[]; stop?: string; reads: string[][] } | null> {
   const { analyzeOnce } = await import("@/lib/engine-once");
   const evaluate = (f: string) => Promise.race([analyzeOnce(f, 7).then((l) => l?.cp ?? null), new Promise<null>((res) => setTimeout(() => res(null), 3000))]);
   const startFen = /\[FEN "([^"]+)"\]/.exec(gameText)?.[1];
@@ -100,7 +100,10 @@ async function reconstructGame(plies: string[][], gameText: string, doc: string)
     const written = (missed ?? []).filter((c) => String(c ?? "").trim()).map((c) => `«${c}»`).join(" / ");
     stop = `Lectura detenida en la casilla ${cov.placed + 1} de ${cov.read}${written ? ` (escrito: ${written})` : ""}: según lo leído en las filas anteriores, ahí no hay ninguna jugada legal que se parezca a lo escrito. No se ha inventado nada a partir de ahí. Revisa las filas cercanas con el reparador — muchas veces la letra dudosa está en una jugada ANTERIOR, no en esa.`;
   }
-  return { pgn: alts[0]!.pgn, alts, ...(stop ? { stop } : {}) };
+  // Lecturas de la planilla en el orden de la partida reconstruida: se ofrecen junto a
+  // la mostrada para que el usuario elija (o escriba la suya) en el reparador.
+  const reads = (lines[0]?.moves ?? []).map((m) => (m.reads ?? []).filter((c) => String(c ?? "").trim())).map((r) => r.length ? r : []);
+  return { pgn: alts[0]!.pgn, alts, reads, ...(stop ? { stop } : {}) };
 }
 
 function parseGame(text: string): Game {
@@ -236,6 +239,8 @@ function Index() {
   const [repairAt, setRepairAt] = useState<number | null>(null);
   const [alts, setAlts] = useState<{ pgn: string; score: number; fixes: number }[]>([]);
   const [stopNote, setStopNote] = useState("");
+  const [reads, setReads] = useState<string[][]>([]);
+  const [manual, setManual] = useState("");
   useEffect(() => { setReviewed(false); setRepairAt(null); }, [pgn]);
   useEffect(() => { loadExamples().then(setExamples).catch(() => toast.error("No se pudieron leer los ejemplos de letra guardados.")); }, []);
   async function updateExamples(next: HandwritingExample[]) {
@@ -307,7 +312,7 @@ function Index() {
 
   async function handleFile(file: File) {
     setBusy(true);
-    setPendingExample(null); setReviewed(false); setAlts([]); setStopNote("");
+    setPendingExample(null); setReviewed(false); setAlts([]); setStopNote(""); setReads([]); setManual("");
     setFileName(file.name);
     setPreview(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
     try {
@@ -337,6 +342,7 @@ function Index() {
           const rec = await reconstructGame(r.plies, target, out);
           if (rec) {
             setAlts(rec.alts);
+            setReads(rec.reads);
             setStopNote(rec.stop ?? "");
             out = rec.pgn;
           }
@@ -635,11 +641,33 @@ function Index() {
                 const before = game.fens[index];
                 if (!tok || !before) return null;
                 const options = suggestMoves(before, tok.san, tokens.slice(index + 1).map((t) => t.san), 5).filter((x) => x.san !== tok.san);
-                return <div className="flex flex-wrap gap-2">{options.map((s) => <Button key={s.san} size="sm" variant="secondary" onClick={() => {
-                  const fixed = cur.slice(0, tok.start) + s.san + cur.slice(tok.end);
-                  setPgn((p) => p.replace(cur, () => fixed)); setRepairAt(null);
-                  toast.success(`Cambiado «${tok.san}» por ${s.san}. Comprueba la planilla.`);
-                }}>{s.san}</Button>)}</div>;
+                // Lecturas tal cual las devolvió la IA para esta jugada (la 1ª es la usada),
+                // y alternativas legales por parecido cuando no hay lecturas guardadas.
+                const aiReads = (reads[index] ?? []).filter((r) => r && r !== tok.san);
+                const apply = (san: string) => {
+                  const fixed = cur.slice(0, tok.start) + san + cur.slice(tok.end);
+                  setPgn((p) => p.replace(cur, () => fixed)); setRepairAt(null); setManual("");
+                  toast.success(`Cambiado «${tok.san}» por ${san}. Comprueba la planilla.`);
+                };
+                return (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium">Esta jugada se leyó «{tok.san}»{aiReads.length ? ". Otras lecturas de la planilla:" : "."}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {aiReads.map((r) => (
+                        <Button key={r} size="sm" variant="secondary" title="Usar esta lectura tal cual está escrita" onClick={() => apply(r)}>{r}</Button>
+                      ))}
+                      {options.map((s) => (
+                        <Button key={s.san} size="sm" variant="outline" onClick={() => apply(s.san)}>{s.san}</Button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir la jugada a mano (p. ej. Cg5)"
+                        onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) apply(manual.trim()); }}
+                        className="w-44 rounded border bg-background p-1 text-xs" />
+                      <Button size="sm" disabled={!manual.trim()} onClick={() => apply(manual.trim())}>Aplicar</Button>
+                    </div>
+                  </div>
+                );
               })()}
               <p className="text-xs text-muted-foreground">Sugerencias orientativas por parecido y legalidad; no se basan en la imagen ni son probabilidades. Puedes editar cualquier jugada a mano.</p>
             </div>
