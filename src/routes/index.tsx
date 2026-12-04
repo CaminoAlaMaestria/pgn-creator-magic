@@ -23,8 +23,9 @@ import { OpeningTree } from "@/components/OpeningTree";
 import { insertAnalysis, marksAt, setMarksAt, type AnalysisLine } from "@/lib/engine-pgn";
 import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
-import { beamSearch, withMovetext, coverage } from "@/lib/beam-search";
-import { playUntilError, mainMoveTokens, suggestMoves, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
+import { beamSearch, withMovetext, coverage, normalizeMove } from "@/lib/beam-search";
+import { splitSan } from "@/lib/san-figure";
+import { playUntilError, mainMoveTokens, suggestMoves, resolveManual, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
 
 function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activeFen?: string | undefined; onPick: (n: MoveNode, main: boolean, idx: number) => void; main?: boolean }) {
   return (
@@ -34,9 +35,10 @@ function MoveLine({ nodes, activeFen, onPick, main }: { nodes: MoveNode[]; activ
           {(n.white || i === 0) && <span className="text-muted-foreground">{n.moveNumber}{n.white ? "." : "..."} </span>}
           <button
             onClick={() => onPick(n, !!main, i)}
+            title={n.san}
             className={`rounded px-1 ${activeFen === n.fen ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
           >
-            {n.san}{n.glyph}
+            <span className="text-base leading-none">{splitSan(n.san, n.white).glyph}</span>{splitSan(n.san, n.white).rest}{n.glyph}
           </button>
           {(n.time || n.clock) && (
             <span className="ml-0.5 rounded bg-muted px-1 text-[11px] text-muted-foreground" title={n.time ? "Tiempo consumido" : "Reloj restante"}>
@@ -650,22 +652,37 @@ function Index() {
                   setPgn((p) => p.replace(cur, () => fixed)); setRepairAt(null); setManual("");
                   toast.success(`Cambiado «${tok.san}» por ${san}. Comprueba la planilla.`);
                 };
+                const applyManual2 = () => {
+                  const r = resolveManual(before, manual);
+                  if ("error" in r) { toast.error(r.error); return; }
+                  apply(r.san);
+                };
+                const legalsHere2 = (() => { try { return new Chess(before).moves(); } catch { return []; } })();
                 return (
                   <div className="space-y-2">
                     <p className="text-xs font-medium">Esta jugada se leyó «{tok.san}»{aiReads.length ? ". Otras lecturas de la planilla:" : "."}</p>
                     <div className="flex flex-wrap gap-2">
                       {aiReads.map((r) => (
-                        <Button key={r} size="sm" variant="secondary" title="Usar esta lectura tal cual está escrita" onClick={() => apply(r)}>{r}</Button>
+                        <Button key={r} size="sm" variant="secondary" title={`Usar esta lectura tal cual está escrita (${r})`} onClick={() => apply(r)}>
+                          <span className="text-base leading-none">{splitSan(r, game.sans.length % 2 === 0, "es").glyph}</span>{splitSan(r, game.sans.length % 2 === 0, "es").rest}
+                        </Button>
                       ))}
                       {options.map((s) => (
-                        <Button key={s.san} size="sm" variant="outline" onClick={() => apply(s.san)}>{s.san}</Button>
+                        <Button key={s.san} size="sm" variant="outline" title={s.san} onClick={() => apply(s.san)}>
+                          <span className="text-base leading-none">{splitSan(s.san, game.sans.length % 2 === 0).glyph}</span>{splitSan(s.san, game.sans.length % 2 === 0).rest}
+                        </Button>
                       ))}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir la jugada a mano (p. ej. Cg5)"
-                        onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) apply(manual.trim()); }}
-                        className="w-44 rounded border bg-background p-1 text-xs" />
-                      <Button size="sm" disabled={!manual.trim()} onClick={() => apply(manual.trim())}>Aplicar</Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir la jugada a mano (p. ej. Cg5 o gxf6)"
+                        onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) applyManual2(); }}
+                        className="w-48 rounded border bg-background p-1 text-xs" />
+                      <Button size="sm" disabled={!manual.trim()} onClick={applyManual2}>Aplicar</Button>
+                      <select value="" onChange={(e) => { if (e.target.value) apply(e.target.value); }} title="Todas las jugadas legales en esta posición"
+                        className="max-w-[11rem] rounded border bg-background p-1 text-xs">
+                        <option value="">Ver todas las legales ({legalsHere2.length})…</option>
+                        {legalsHere2.map((m) => <option key={m} value={m}>{m}</option>)}
+                      </select>
                     </div>
                   </div>
                 );
@@ -702,6 +719,14 @@ function Index() {
               setPgn((p) => p.replace(cur, () => fixed)); setPickAt(null); setManual("");
               toast.success(`Cambiado «${tok.san}» por ${san}. Comprueba la planilla.`);
             };
+            // Escribir a mano: se traduce (español→inglés) y se valida como jugada legal.
+            const applyManual = () => {
+              if (!beforeFen) return;
+              const r = resolveManual(beforeFen, manual);
+              if ("error" in r) { toast.error(r.error); return; }
+              applyAt(r.san);
+            };
+            const legalsHere = beforeFen ? (() => { try { return new Chess(beforeFen).moves(); } catch { return []; } })() : [];
             return (
               <div className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
                 <p className="font-medium">
@@ -711,7 +736,7 @@ function Index() {
                   <>
                     <p className="text-xs text-muted-foreground">Otras lecturas de la planilla para esta casilla:</p>
                     <div className="flex flex-wrap gap-2">
-                      {aiReads2.map((r) => <Button key={r} size="sm" variant="secondary" onClick={() => applyAt(r)}>{r}</Button>)}
+                      {aiReads2.map((r, k) => <Button key={r} size="sm" variant="secondary" onClick={() => applyAt(r)} title={r}><span className="text-base leading-none">{splitSan(r, pickAt % 2 === 0, "es").glyph}</span>{splitSan(r, pickAt % 2 === 0, "es").rest}</Button>)}
                     </div>
                   </>
                 )}
@@ -719,15 +744,20 @@ function Index() {
                   <>
                     <p className="text-xs text-muted-foreground">Jugadas legales parecidas:</p>
                     <div className="flex flex-wrap gap-2">
-                      {alts2.map((a2) => <Button key={a2.san} size="sm" variant="outline" onClick={() => applyAt(a2.san)}>{a2.san}</Button>)}
+                      {alts2.map((a2) => <Button key={a2.san} size="sm" variant="outline" onClick={() => applyAt(a2.san)} title={a2.san}><span className="text-base leading-none">{splitSan(a2.san, pickAt % 2 === 0).glyph}</span>{splitSan(a2.san, pickAt % 2 === 0).rest}</Button>)}
                     </div>
                   </>
                 )}
-                <div className="flex items-center gap-2">
-                  <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir a mano (p. ej. Cg5)"
-                    onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) applyAt(manual.trim()); }}
-                    className="w-44 rounded border bg-background p-1 text-xs" />
-                  <Button size="sm" disabled={!manual.trim()} onClick={() => applyAt(manual.trim())}>Aplicar</Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Escribir a mano (p. ej. Cg5 o gxf6)"
+                    onKeyDown={(e) => { if (e.key === "Enter" && manual.trim()) applyManual(); }}
+                    className="w-48 rounded border bg-background p-1 text-xs" />
+                  <Button size="sm" disabled={!manual.trim()} onClick={applyManual}>Aplicar</Button>
+                  <select value="" onChange={(e) => { if (e.target.value) applyAt(e.target.value); }} title="Todas las jugadas legales en esta posición"
+                    className="max-w-[11rem] rounded border bg-background p-1 text-xs">
+                    <option value="">Ver todas las legales ({legalsHere.length})…</option>
+                    {legalsHere.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
                   <Button size="sm" variant="ghost" onClick={() => setPickAt(null)}>Cerrar</Button>
                 </div>
               </div>
@@ -740,10 +770,11 @@ function Index() {
                 <span key={i}>
                   {i % 2 === 0 && <span className="text-muted-foreground">{Math.floor(i / 2) + 1}. </span>}
                   <button
-                    onClick={() => { setVarFen(null); setPly(i + 1); }}
-                    className={`rounded px-1 ${ply === i + 1 ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
+                    onClick={() => { setPickAt(i); setVarFen(null); setPly(i + 1); }}
+                    title={`${san} — ver lecturas y corregir`}
+                    className={`rounded px-1 ${pickAt === i ? "bg-accent ring-1 ring-primary" : ply === i + 1 ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
                   >
-                    {san}
+                    <span className="text-base leading-none">{splitSan(san, i % 2 === 0).glyph}</span>{splitSan(san, i % 2 === 0).rest}
                   </button>{" "}
                 </span>
               ))}

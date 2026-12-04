@@ -1,4 +1,5 @@
 import { Chess } from "chess.js";
+import { normalizeMove } from "./beam-search";
 
 export type MoveTok = { san: string; start: number; end: number };
 export type Suggestion = { san: string; pct: number };
@@ -80,4 +81,49 @@ export function playUntilError(text: string, startFen?: string) {
     }
   }
   return { fens, sans };
+}
+
+/**
+ * Convierte lo escrito por el usuario (español o inglés, con o sin captura ni
+ * desambiguación) en la jugada SAN legal en esa posición.
+ * Ej.: «Cg5»→Ng5, «gxf6»→gxf6, «Axe6»→Bxe6, «C a e7»→Ne7.
+ */
+export function resolveManual(fen: string, input: string): { san: string } | { error: string } {
+  const raw = input.trim();
+  if (!raw) return { error: "Escribe una jugada." };
+  let legals: string[] = [];
+  try { legals = new Chess(fen).moves(); } catch { return { error: "La posición no es válida." }; }
+  const strip = (t: string) => t.replace(/[+#]$/, "");
+  const cands = normalizeMove(raw, "auto").map(strip);
+  // Formas extra: sin la «x» (Cxe5 → Ce5) y con «x» insertada en la casilla de destino (e4 → exe4).
+  const extra: string[] = [];
+  for (const c of cands) {
+    if (c.includes("x")) extra.push(c.replace("x", ""));
+    const m = /^([KQRBN]?[a-h1-8]?)([a-h][1-8])$/.exec(c);
+    if (m) extra.push(`${m[1]!}x${m[2]!}`);
+  }
+  const all = [...cands, ...extra];
+  // 1) coincidencia directa (sin distinguir mayúsculas en jugadas de peón)
+  for (const cand of all) {
+    const hit = legals.find((m) => { const k = strip(m); return k === cand || (/^[a-h]/.test(cand) && k.toLowerCase() === cand.toLowerCase()); });
+    if (hit) return { san: hit };
+  }
+  // 2) misma pieza y misma casilla de destino (la planilla suele omitir la desambiguación)
+  const pd = (t: string) => { const m = /^([KQRBN])[a-h1-8]?([a-h][1-8])/.exec(t); return m ? m[1]! + m[2]! : null; };
+  for (const cand of all) {
+    const k = pd(cand);
+    if (!k) continue;
+    const hit = legals.find((m) => pd(strip(m)) === k);
+    if (hit) return { san: hit };
+  }
+  // 3) peón: solo casilla de destino, con o sin captura
+  for (const cand of all) {
+    const m = /^([a-h]?x?)([a-h][1-8])$/.exec(cand);
+    if (!m) continue;
+    const dest = m[2]!;
+    const sameFile = legals.filter((x) => strip(x).endsWith(dest));
+    if (sameFile.length === 1) return { san: sameFile[0]! };
+    if (sameFile.length > 1) return { error: `«${raw}» es ambigua: ${sameFile.map(strip).join(", ")}.` };
+  }
+  return { error: `«${raw}» no es una jugada legal aquí (${legals.length} jugadas posibles).` };
 }
