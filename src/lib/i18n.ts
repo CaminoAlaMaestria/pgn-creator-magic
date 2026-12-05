@@ -81,6 +81,12 @@ export const TX: Record<string, Row> = {
 
   // ── leyendas ──
   volver_app: { es: "Volver a PGN Scribe", en: "Back to PGN Scribe", ru: "Назад в PGN Scribe", zh: "返回 PGN Scribe", hi: "PGN Scribe पर वापस", fr: "Retour à PGN Scribe", de: "Zurück zu PGN Scribe", pt: "Voltar ao PGN Scribe" },
+  mover_piezas: { es: "Añadir moviendo piezas", en: "Add by moving pieces", ru: "Добавить движением фигур", zh: "移动棋子添加", hi: "मोहरे चलाकर जोड़ें", fr: "Ajouter en déplaçant", de: "Durch Ziehen hinzufügen", pt: "Adicionar movendo peças" },
+  mover_piezas_titulo: { es: "Mueve una pieza para añadir la jugada al final de la partida", en: "Move a piece to add the move at the end of the game", ru: "Сделайте ход фигурой — он добавится в конец партии", zh: "移动棋子，将这一步加到棋局末尾", hi: "चाल चलें, वह बाजी के अंत में जुड़ेगी", fr: "Déplacez une pièce pour ajouter le coup à la fin de la partie", de: "Ziehe eine Figur, um den Zug ans Partieende anzuhängen", pt: "Mova uma peça para adicionar a jogada ao fim da partida" },
+  mover_piezas_ayuda: { es: "Toca una pieza y luego su casilla para añadir la jugada", en: "Tap a piece, then its square, to add the move", ru: "Коснитесь фигуры, затем поля", zh: "点棋子再点目标格", hi: "मोहरा फिर घर दबाएँ", fr: "Touchez une pièce puis sa case", de: "Figur antippen, dann Zielfeld", pt: "Toque numa peça e depois na casa" },
+  deshacer: { es: "Deshacer jugada", en: "Undo move", ru: "Отменить ход", zh: "撤销", hi: "पूर्ववत करें", fr: "Annuler le coup", de: "Zug zurücknehmen", pt: "Desfazer jogada" },
+  deshecho: { es: "Jugada deshecha", en: "Move undone", ru: "Ход отменён", zh: "已撤销", hi: "चाल हटा दी", fr: "Coup annulé", de: "Zug zurückgenommen", pt: "Jogada desfeita" },
+  jugada_anadida: { es: "Jugada añadida", en: "Move added", ru: "Ход добавлен", zh: "已添加", hi: "चाल जोड़ी गई", fr: "Coup ajouté", de: "Zug hinzugefügt", pt: "Jogada adicionada" },
   cerrar: { es: "Cerrar", en: "Close", ru: "Закрыть", zh: "关闭", hi: "बंद करें", fr: "Fermer", de: "Schließen", pt: "Fechar" },
   jugada_n: { es: "Jugada", en: "Move", ru: "Ход", zh: "第", hi: "चाल", fr: "Coup", de: "Zug", pt: "Jogada" },
   se_transcribio: { es: "se transcribió", en: "was transcribed as", ru: "записан как", zh: "转写为", hi: "इस रूप में लिखा गया", fr: "a été transcrit", de: "wurde geschrieben als", pt: "foi transcrito como" },

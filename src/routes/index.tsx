@@ -25,8 +25,9 @@ import { TournamentTools } from "@/components/TournamentTools";
 import { loadDatabases } from "@/lib/pgn-databases";
 import { beamSearch, withMovetext, coverage, normalizeMove } from "@/lib/beam-search";
 import { splitSan } from "@/lib/san-figure";
-import { appendPreservingOld } from "@/lib/pgn-merge";
+import { appendPreservingOld, checkFusion, repeatedPrefix, appendSansToGame, overlapPlies, toEnglishSan, moveTokens } from "@/lib/pgn-merge";
 import { LanguagePicker, useLang } from "@/components/LanguagePicker";
+import { MoveBoard } from "@/components/MoveBoard";
 import { playUntilError, mainMoveTokens, suggestMoves, resolveManual, type MoveTok, type Suggestion } from "@/lib/pgn-repair";
 import { legendText } from "@/lib/legend-i18n";
 import { tr } from "@/lib/i18n";
@@ -119,6 +120,58 @@ async function reconstructGame(plies: string[][], gameText: string, doc: string)
   // la mostrada para que el usuario elija (o escriba la suya) en el reparador.
   const reads = (lines[0]?.moves ?? []).map((m) => (m.reads ?? []).filter((c) => String(c ?? "").trim())).map((r) => r.length ? r : []);
   return { pgn: alts[0]!.pgn, alts, reads, ...(stop ? { stop } : {}) };
+}
+
+/** Quita las N primeras jugadas del movetext de un PGN (los tags se conservan). */
+function skipRepeatedMoves(text: string, n: number): string {
+  const toks = mainMoveTokens(text);
+  if (n <= 0 || toks.length <= n) return text;
+  // Empieza el movetext en la jugada n+1, renumerando desde la jugada real.
+  const first = toks[n]!;
+  const num = Math.floor(n / 2) + 1;
+  const body = text.slice(first.start).replace(/^[\s.]*/, "");
+  const tags = text.slice(0, text.indexOf(first.san, Math.max(0, text.indexOf("]"))));
+  const tagBlock = tags.includes("[Event") ? tags.slice(0, tags.lastIndexOf("\n") + 1) : "";
+  const ply = n % 2 === 0 ? `${num}. ` : `${num}... `;
+  return `${tagBlock.trimEnd()}\n\n${ply}${body}`;
+}
+
+/**
+ * Fusiona una foto nueva con la partida ya escrita: la posición de arranque es
+ * la FINAL del PGN anterior, se saltan las filas que repiten lo ya escrito y
+ * solo se aceptan jugadas nuevas que encajen exactamente con la planilla.
+ * Devuelve null si no hay ninguna lectura fiable (entonces no se añade nada).
+ */
+async function reconstructContinuation(
+  plies: string[][],
+  oldPgn: string,
+  newText: string,
+): Promise<{ pgn: string; reads: string[][]; stop?: string } | null> {
+  const games = splitGames(oldPgn);
+  const oldGame = games[games.length - 1] ?? "";
+  const oldSans = mainMoveTokens(oldGame).map((m) => m.san);
+  // Posición final real de lo ya escrito (si es ilegal, se para en la última buena).
+  const r = playUntilError(oldGame);
+  const startFen = r.fens[r.fens.length - 1] ?? new Chess().fen();
+  // Filas que la foto repite de la transcripción anterior: se saltan.
+  const skip = overlapPlies(oldSans, plies);
+  const fresh = plies.slice(skip).filter((p) => p.some((c) => String(c ?? "").trim()));
+  if (!fresh.length) return { pgn: oldPgn, reads: [], stop: "Esta foto no contiene jugadas nuevas: todas sus filas ya estaban en el PGN." };
+  const lines = await beamSearch(fresh, { lang: "auto", keep: 1, startFen });
+  const best = lines[0];
+  if (!best || !best.moves.length) {
+    return { pgn: oldPgn, reads: [], stop: "Las filas nuevas no encajan con la posición de la partida: no se ha añadido nada inventado." };
+  }
+  // Solo las jugadas que son LECTURA EXACTA de lo escrito: si alguna se eligió por
+  // parecido, no se acepta (sería adivinar).
+  const dudosas = best.moves.filter((m) => m.corrected).map((m) => m.san);
+  const sans = best.moves.map((m) => m.san);
+  const reads = best.moves.map((m) => (m.reads ?? []).filter((c) => String(c ?? "").trim()));
+  const nuevo = appendSansToGame(oldPgn, sans);
+  const stop = dudosas.length
+    ? `${dudosas.length} jugada(s) de esta foto no coinciden exactamente con lo escrito (${dudosas.slice(0, 6).join(", ")}). Se han añadido SIN inventar: compruébalas con la planilla antes de guardar.`
+    : undefined;
+  return { pgn: nuevo, reads, ...(stop ? { stop } : {}) };
 }
 
 function parseGame(text: string): Game {
@@ -347,28 +400,94 @@ function Index() {
       else if (scoresheet && pgn.trim()) toast.info("Para guardar la planilla como ejemplo, conviértela en un PGN nuevo, sin contenido previo.");
       for (const m of r.pgn.matchAll(/\[FEN "([^"]+)"\]/g)) aiFens.current.add(m[1]!);
       let out = r.pgn.trim();
+      let recStop: string | null = null;
+      // Si algo falla en la fusión, se conserva EXACTAMENTE lo que ya había.
+      let descartar = false;
+      // Ninguna jugada puede quedar en notación española dentro del PGN (p. ej. «Ab6+»).
+      out = toEnglishSan(out);
       if (scoresheet && r.plies?.length) {
         // Reconstrucción desde los plies: la partida única si el editor estaba vacío,
-        // o la última si al fusionar se añadió una nueva al final.
+        // o la continuación de la última si se está fusionando.
         const gamesOut = splitGames(out);
-        const target = !pgn.trim()
-          ? (gamesOut.length === 1 ? gamesOut[0] : undefined)
-          : gamesOut.length > splitGames(pgn).length ? gamesOut[gamesOut.length - 1] : undefined;
-        if (target) {
-          toast.info("Reconstruyendo la partida con el motor…");
-          const rec = await reconstructGame(r.plies, target, out);
+        if (!pgn.trim()) {
+          const target = gamesOut.length === 1 ? gamesOut[0] : undefined;
+          if (target) {
+            toast.info(t("reconstruyendo"));
+            const rec = await reconstructGame(r.plies, target, out);
+            if (rec) { setAlts(rec.alts); setReads(rec.reads); setStopNote(rec.stop ?? ""); out = rec.pgn; }
+          }
+        } else {
+          // FUSIÓN: el haz tiene que arrancar donde acaba el PGN anterior y recibir
+          // SOLO las jugadas nuevas. Antes arrancaba de la posición inicial y releía
+          // todo, y por eso se inventaban jugadas a partir de la segunda foto.
+          const rec = await reconstructContinuation(r.plies, pgn, out);
           if (rec) {
-            setAlts(rec.alts);
-            setReads(rec.reads);
-            setStopNote(rec.stop ?? "");
-            out = rec.pgn;
+            setAlts([]); setReads(rec.reads); setStopNote(rec.stop ?? ""); recStop = rec.stop ?? null; out = rec.pgn;
+            // Verificación final: si algo de lo añadido no encaja con la posición,
+            // se descarta TODO lo nuevo y se conserva lo que ya había.
+            const chk = checkFusion(pgn, out);
+            if (chk.bad.length) {
+              setStopNote(`Atención: ${chk.bad.length} jugada(s) de esta foto no encajan con la posición (${chk.bad.slice(0, 5).join(", ")}). No se ha añadido nada para no inventar. Revisa esas filas en la planilla o añádelas moviendo las piezas.`);
+              descartar = true;
+            }
+          }
+          else {
+            // Sin lectura fiable de la continuación no se añade nada: se conserva el
+            // PGN tal cual y se avisa. Nunca jugadas inventadas.
+            setStopNote("No se ha podido leer esta foto como continuación de la partida: las filas nuevas no encajan con la posición alcanzada. No se ha añadido nada inventado. Repite la foto más cerca y plana, o añade esas jugadas moviendo las piezas (botón ♟ Añadir moviendo piezas).");
+            descartar = true;
           }
         }
       }
+      {
+        // LÍMITE DURO: jamás más jugadas de las casillas realmente escritas en la
+        // foto (más las que ya había al fusionar). Así no se puede "completar" el
+        // registro con jugadas inventadas.
+        const escritas = (r.plies ?? []).filter((p) => p.some((c) => String(c ?? "").trim())).length;
+        const previas = pgn.trim() ? mainMoveTokens(splitGames(pgn).at(-1) ?? "").length : 0;
+        const tope = escritas + previas;
+        if (tope > 0 && out !== pgn) {
+          const toks = moveTokens(splitGames(out).at(-1) ?? "");
+          if (toks.length > tope) {
+            const ultima = toks[tope - 1];
+            const cortado = ultima ? out.slice(0, ultima.end) : out;
+            out = `${cortado} *`;
+            out = toEnglishSan(out);
+            setStopNote(`La lectura traía ${toks.length - tope} jugada(s) más de las escritas en la planilla: se han quitado (no se rellena lo que no está escrito).`);
+          }
+        }
+      }
+      if (descartar) {
+        // Nada de la respuesta nueva: se queda el PGN tal cual estaba.
+        setPgn(pgn);
+        setBusy(false);
+        return;
+      }
       if (pgn.trim()) {
+        // La foto nueva suele repetir las últimas filas ya leídas: se saltan para
+        // no duplicar jugadas (solo al fusionar planillas de la MISMA partida).
+        const prevGame = splitGames(pgn).at(-1) ?? "";
+        const newGame = splitGames(out).at(-1) ?? "";
+        // Solo si la respuesta trae la partida ya fusionada (más larga que la
+        // anterior); si trae solo el fragmento nuevo, ya se saltó antes.
+        const prevSans = mainMoveTokens(prevGame).map((m) => m.san);
+        const newSans = mainMoveTokens(newGame).map((m) => m.san);
+        if (scoresheet && prevGame && newGame && newSans.length > prevSans.length && newSans.slice(0, prevSans.length).join(" ") === prevSans.join(" ")) {
+          out = skipRepeatedMoves(out, prevSans.length);
+          toast.info(`Se ha conservado la partida anterior: solo se añaden las ${newSans.length - prevSans.length} jugadas nuevas.`);
+        }
+        // Comprobar que lo añadido continúa la partida y es legal: si no, avisar
+        // en vez de aceptar jugadas inventadas en silencio.
+        const chk = checkFusion(pgn, out);
         const merged = appendPreservingOld(pgn, out);
         setPgn(merged);
         setGi(Math.max(0, splitGames(merged).length - 1));
+        if (chk.bad.length || chk.repeated.length) {
+          const partes: string[] = [];
+          if (chk.repeated.length) partes.push(`${chk.repeated.length} jugada(s) repetida(s) de la foto anterior: ${chk.repeated.slice(0, 4).join(", ")}`);
+          if (chk.bad.length) partes.push(`${chk.bad.length} jugada(s) que no encajan con la posición (posible lectura inventada): ${chk.bad.slice(0, 6).join(", ")}`);
+          setStopNote(`${partes.join(". ")}. Revisa esas casillas con el reparador: casi siempre la letra dudosa está en la jugada anterior, no en esa.`);
+        }
       } else {
         setPgn(out);
         setGi(0);
@@ -401,6 +520,10 @@ function Index() {
   }
 
   const [blind, setBlind] = useState(false);
+  // Añadir jugadas moviendo piezas: se guarda el PGN de antes de entrar para poder deshacer.
+  const [moveAt, setMoveAt] = useState<{ pgn: string; n: number } | null>(null);
+  const [moveTab, setMoveTab] = useState(false);
+  const lastAdded = useRef<{ pgn: string; total: number }>({ pgn: "", total: 0 });
   const [toolTab, setToolTab] = useState<"tree" | "tour">("tree");
   const [dbPgn, setDbPgn] = useState("");
   useEffect(() => { setDbPgn(loadDatabases().map((d) => d.pgn).join("\n\n")); }, [pgn, toolTab]);
@@ -425,6 +548,30 @@ function Index() {
     const n = aiFens.current.has(fen) ? recordCorrection("documentos", fen, f) : 0;
     toast.success(n ? `Tablero sustituido · la IA aprendió ${n} corrección(es)` : "Tablero sustituido");
   }
+  /** Añade una jugada (SAN) al FINAL de la partida actual, sin tocar lo anterior. */
+  function appendSanToGame(san: string) {
+    const cur = texts[gi];
+    if (!cur) return;
+    const c = new Chess();
+    try { c.loadPgn(normalizePgnAnnotations(cur)); } catch { return; }
+    c.move(san);
+    const resto = /(1-0|0-1|1\/2-1\/2|\*)\s*$/.exec(cur);
+    const motivo = (c.isCheckmate() ? "1-0" : c.isDraw() ? "1/2-1/2" : null);
+    const sinResultado = resto ? cur.slice(0, cur.length - resto[0].length).replace(/\s+$/, "") : cur.replace(/\s+$/, "");
+    const nuevo = motivo ? `${sinResultado} ${c.history().slice(-1)[0]} ${motivo}` : `${sinResultado} ${c.history().slice(-1)[0]} ${resto?.[1] ?? "*"}`;
+    setPgn(pgn.replace(cur, () => nuevo));
+  }
+  function startMoveEntry() {
+    if (!moveAt) setMoveAt({ pgn, n: texts[gi]?.length ?? 0 });
+    else setMoveAt(null);
+  }
+  function undoLastAdded() {
+    if (!moveAt) return;
+    setPgn(moveAt.pgn);
+    setMoveAt({ ...moveAt });
+    toast.info(t("deshecho"));
+  }
+
   function addAnalysis(lines: AnalysisLine[]) {
     const cur = texts[gi];
     if (!cur || !game || game.error) {
@@ -451,10 +598,14 @@ function Index() {
                 <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{t("app_sub")}</p>
               </div>
             </div>
-            <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2">
-              <Link to="/leyendas" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">⚔️ {t("duelo")}</Link>
-              <Link to="/libros" className="flex min-h-10 min-w-0 items-center justify-center rounded-md border border-primary px-1.5 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">📚 {t("biblioteca")}</Link>
-              <div className="flex items-center gap-1"><LanguagePicker lang={lang} auto={auto} onChange={reload} /><ThemeToggle /></div>
+            <div className="mt-2 flex items-center gap-2">
+              <LanguagePicker lang={lang} auto={auto} onChange={reload} />
+              <ThemeToggle />
+            </div>
+            {/* Segunda fila: Duelo de leyendas y Biblioteca, cada uno en su recuadro. */}
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Link to="/leyendas" className="flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-2 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">⚔️ {t("duelo")}</Link>
+              <Link to="/libros" className="flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-2 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">📚 {t("biblioteca")}</Link>
             </div>
           </div>
           {pgn && (
@@ -618,7 +769,20 @@ function Index() {
             <Button variant="outline" size="icon" title={t("jugada_siguiente")} onClick={() => { setVarFen(null); setPly((p) => Math.min((game?.fens.length ?? 1) - 1, p + 1)); }}><ChevronRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="icon" title="Última jugada (Fin)" onClick={() => { setVarFen(null); setPly((game?.fens.length ?? 1) - 1); }}><ChevronsRight className="h-4 w-4" /></Button>
             <Button variant="outline" size="icon" onClick={() => setFlipped((f) => !f)} title="Girar tablero"><RefreshCw className="h-4 w-4" /></Button>
+            <Button variant={moveAt ? "default" : "outline"} size="sm" className="gap-1" onClick={startMoveEntry} title={t("mover_piezas_ayuda")}>♟ {t("mover_piezas")}</Button>
           </div>
+
+          {moveAt && game && (
+            <MoveBoard
+              fen={game.fens[game.fens.length - 1] ?? fen}
+              sans={game.sans.map((x) => x.replace(/\{[^}]*\}/g, ""))}
+              style={boardStyle}
+              title={t("mover_piezas_titulo")}
+              undoLabel={t("deshacer")}
+              onAdd={(san) => { appendSanToGame(san); toast.success(`${t("jugada_anadida")}: ${san}`); }}
+              onUndo={undoLastAdded}
+            />
+          )}
 
           {alts.length > 1 && (
             <div className="space-y-2 rounded-md border border-border bg-card p-3 text-sm">
