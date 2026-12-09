@@ -138,7 +138,7 @@ En "notes" explica qué jugadas nuevas se añadieron y dónde.\n\n${data.existin
           },
         },
       });
-      const models = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.8-flash"];
+      const models = ["gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.8-flash"];
       let gr: Response | null = null;
       let gt = "";
       for (const model of models) {
