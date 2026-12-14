@@ -15,6 +15,7 @@
 - Keep duel commentary in legend-commentary.ts with bounded, cancellable Stockfish analysis separate from the strength-limited rival worker, so speech never blocks play.
 - Gate all automatic duel reactions with shouldAnnounceDuelComment and do not interrupt ongoing speech, so praise and urgent warnings cannot chatter continuously.
 - Save duel PGNs through the shared pgn-databases helpers and SaveDuelGame dialog so existing bases are preserved and storage failures are visible.
+- Scroll to the mounted duel section after a successful start, respecting reduced motion; do not scroll on ordinary moves.
 - Keep the book library at the dedicated `/libros` route with books stored in browser IndexedDB, reusing the shared AnalysisBoard (styles, editor, engine) so it matches the PGN screen.
 - Offline support uses public/sw.js registered from __root only outside preview/iframes, so the editor preview never serves stale cached code.
 - Large uploaded PGN bases (master base) live in IndexedDB via src/lib/kv-store.ts, because localStorage is too small.

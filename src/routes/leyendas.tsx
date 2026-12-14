@@ -78,9 +78,18 @@ function LegendsPage() {
   const lastComment = useRef({ ply: 0, at: 0 });
   const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
   const recorded = useRef(false);
+  const duelSection = useRef<HTMLElement>(null);
+  const [scrollRequest, setScrollRequest] = useState(0);
   const fen = game.fen();
 
   useEffect(() => { setProgress(loadProgress()); setBoardStyle(loadBoardStyle()); return stopSpeaking; }, []);
+  useEffect(() => {
+    if (!scrollRequest) return;
+    duelSection.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      block: "start",
+    });
+  }, [scrollRequest]);
   function updateStyle(s: BoardStyle) { setBoardStyle(s); saveBoardStyle(s); }
 
   function start(next: Legend) {
@@ -91,6 +100,7 @@ function LegendsPage() {
     recorded.current = false;
     evaluatedWhite.current = ""; lastComment.current = { ply: 0, at: Date.now() }; stopSpeaking();
     setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null); setReward(null); setComment("");
+    setScrollRequest((request) => request + 1);
     if (voiceEnabled) speak(`${next.name}: ${legendQuote(lang, next)}`, FEMALE_LEGENDS.includes(next.name));
   }
 
@@ -223,7 +233,7 @@ function LegendsPage() {
       </div>
     </header>
     <main className="mx-auto max-w-7xl px-6 py-8">
-      {rival && <section className="mb-8 grid gap-6 lg:grid-cols-[minmax(0,520px)_1fr]">
+      {rival && <section ref={duelSection} aria-label="Tablero del duelo" className="mb-8 grid scroll-mt-4 gap-6 lg:grid-cols-[minmax(0,520px)_1fr]">
         <div className="space-y-2">
           <div className="flex flex-wrap justify-end gap-2 text-sm">
             <select aria-label="Tablero" value={boardStyle.theme} onChange={(e) => updateStyle({ ...boardStyle, theme: e.target.value })} className="rounded border border-input bg-background px-2 py-1">
