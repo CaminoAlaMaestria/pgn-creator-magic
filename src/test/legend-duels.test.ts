@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach, vi } from "vitest";
 import { Chess } from "chess.js";
 import { LEGENDS, applyResult, isLegendUnlocked, loadProgress, saveProgress } from "@/lib/legends";
 import { appendGameToDatabase, loadDatabases, saveDatabases } from "@/lib/pgn-databases";
-import { classifyDuelMove, defeatComment, duelComment, imminentThreat, type DuelAssessment } from "@/lib/legend-commentary";
+import { classifyDuelMove, defeatComment, duelComment, imminentThreat, shouldAnnounceDuelComment, type DuelAssessment } from "@/lib/legend-commentary";
 
 const baseline: DuelAssessment = { cp: 100, bestMove: "e2e4", gap: 150, mate: false };
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
@@ -61,6 +61,18 @@ describe("duel PGN saves", () => {
   });
 });
 describe("spoken move reactions", () => {
+  it.each(["good", "excellent"] as const)("spaces %s praise by five player moves and thirty seconds", (event) => {
+    const last = { ply: 3, at: 1000 };
+    expect(shouldAnnounceDuelComment(event, 12, 31000, last)).toBe(false);
+    expect(shouldAnnounceDuelComment(event, 13, 30999, last)).toBe(false);
+    expect(shouldAnnounceDuelComment(event, 13, 31000, last)).toBe(true);
+  });
+  it.each(["blunder", "threat", "check"] as const)("keeps %s warnings from repeating continuously", (event) => {
+    const last = { ply: 3, at: 1000 };
+    expect(shouldAnnounceDuelComment(event, 4, 9000, last)).toBe(false);
+    expect(shouldAnnounceDuelComment(event, 5, 8999, last)).toBe(false);
+    expect(shouldAnnounceDuelComment(event, 5, 9000, last)).toBe(true);
+  });
   it("identifies a serious loss of 2.5 pawns", () => {
     expect(classifyDuelMove(baseline, { ...baseline, cp: -150 }, "e2e4")).toBe("blunder");
   });

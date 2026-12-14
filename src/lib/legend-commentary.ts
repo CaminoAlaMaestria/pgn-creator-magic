@@ -59,23 +59,27 @@ export function imminentThreat(fen: string, assessment: DuelAssessment): boolean
   } catch { return false; }
 }
 
-// Authored character-inspired dialogue, not presented as historical quotations.
-export function duelComment(rival: Legend, event: DuelEvent): string {
-  const flavor: Record<number, string> = {
-    1: "El tablero es un lienzo: cada pieza cuenta.", 2: "No confundas molinos con gigantes: mira bien las amenazas.",
-    3: "En el tablero también hay fuerzas invisibles.", 4: "Tus piezas deben tocar en armonía.",
-    5: "Antes de avanzar, protege a tu ejército.", 6: "Busca el ritmo de tus piezas.",
-    7: "Adapta tu plan a la posición.", 8: "Observa, comprueba y descubre la mejor jugada.",
-    9: "Conecta tus piezas para encender el ataque.", 10: "Imagina posibilidades, pero comprueba cada una.",
+export type DuelCommentStamp = { ply: number; at: number };
+
+// Praise needs both five player moves and half a minute of quiet.
+// Even urgent reactions have a pause, so checks cannot chatter continuously.
+export function shouldAnnounceDuelComment(event: DuelEvent, ply: number, now: number, last: DuelCommentStamp): boolean {
+  const praise = event === "good" || event === "excellent";
+  return ply - last.ply >= (praise ? 10 : 2) && now - last.at >= (praise ? 30000 : 8000);
+}
+
+// Authored, friendly jokes inspired by the character; not historical quotations.
+export function duelComment(rival: Legend, event: DuelEvent, turn = 0): string {
+  if (rival.n === 1 && event === "excellent") return "¡Excelente! Tu tablero es un lienzo de genialidades.";
+  const messages: Record<DuelEvent, readonly string[]> = {
+    blunder: ["¡Ups! Esa pieza necesita un guardaespaldas.", "¡Cuidado! Tu ventaja se fue de paseo.", "¡Ay! Revisa las piezas: alguna pide auxilio."],
+    good: ["¡Buena! Me has despeinado las ideas.", "¡Bien jugado! Mi plan pide vacaciones.", "¡Buena! Ese caballo merece una zanahoria."],
+    excellent: ["¡Excelente! Mi corona está temblando.", "¡Jugadón! Me has dejado de piedra.", "¡Brillante! Necesito gafas de sol."],
+    threat: ["¡Ojo! Se acerca un lío con patas.", "¡Alerta! Tus piezas necesitan paraguas.", "¡Cuidado! Hay trampa, y no es de ratones."],
+    check: ["¡Jaque! Tu rey busca escondite.", "¡Jaque! La corona necesita casco.", "¡Jaque! El rey no puede hacerse el dormido."],
   };
-  const message: Record<DuelEvent, string> = {
-    blunder: "¡Cuidado! Esa jugada pierde una ventaja importante. Revisa qué piezas quedan sin defender.",
-    good: "¡Buena jugada! Has elegido una de las mejores continuaciones.",
-    excellent: "¡Excelente jugada! Encontraste una continuación mucho más fuerte que las alternativas.",
-    threat: "¡Atención! Tengo una amenaza seria. Comprueba tu rey y tus piezas más valiosas.",
-    check: "¡Jaque! Tu rey necesita protección.",
-  };
-  return `${message[event]} ${flavor[rival.n] ?? `Mi especialidad es ${rival.style.toLowerCase()}: piensa cómo aplicarla aquí.`}`;
+  const lines = messages[event];
+  return lines[Math.abs(rival.n + turn) % lines.length]!;
 }
 
 export function defeatComment(rival: Legend): string {

@@ -13,6 +13,7 @@
 - Keep the legends campaign at the dedicated `/leyendas` file route, reusing the shared rival data and chess rules; navigation must resolve to a playable page.
 - Use isLegendUnlocked for every campaign access check, deriving era-specific advancement from win records while preserving legacy progress.
 - Keep duel commentary in legend-commentary.ts with bounded, cancellable Stockfish analysis separate from the strength-limited rival worker, so speech never blocks play.
+- Gate all automatic duel reactions with shouldAnnounceDuelComment and do not interrupt ongoing speech, so praise and urgent warnings cannot chatter continuously.
 - Save duel PGNs through the shared pgn-databases helpers and SaveDuelGame dialog so existing bases are preserved and storage failures are visible.
 - Keep the book library at the dedicated `/libros` route with books stored in browser IndexedDB, reusing the shared AnalysisBoard (styles, editor, engine) so it matches the PGN screen.
 - Offline support uses public/sw.js registered from __root only outside preview/iframes, so the editor preview never serves stale cached code.

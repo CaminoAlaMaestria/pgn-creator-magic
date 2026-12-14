@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ChessBoard } from "@/components/ChessBoard";
 import { createEngine } from "@/lib/engine";
 import { LEGENDS, ERAS, applyResult, engineSettings, isLegendUnlocked, loadProgress, saveProgress, type Legend, type Progress } from "@/lib/legends";
-import { assessDuelPosition, classifyDuelMove, imminentThreat, duelComment, defeatComment } from "@/lib/legend-commentary";
+import { assessDuelPosition, classifyDuelMove, imminentThreat, duelComment, defeatComment, shouldAnnounceDuelComment, type DuelEvent } from "@/lib/legend-commentary";
 import { SaveDuelGame } from "@/components/SaveDuelGame";
 import { BIOS } from "@/lib/legend-bios";
 import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
@@ -75,7 +75,7 @@ function LegendsPage() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [comment, setComment] = useState("");
   const evaluatedWhite = useRef("");
-  const lastSpokenPly = useRef(-3);
+  const lastComment = useRef({ ply: 0, at: 0 });
   const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
   const recorded = useRef(false);
   const fen = game.fen();
@@ -89,7 +89,7 @@ function LegendsPage() {
     const fresh = new Chess();
     fresh.header("Event", "Duelo de leyendas", "White", "Jugador", "Black", next.name, "Result", "*");
     recorded.current = false;
-    evaluatedWhite.current = ""; lastSpokenPly.current = -3; stopSpeaking();
+    evaluatedWhite.current = ""; lastComment.current = { ply: 0, at: Date.now() }; stopSpeaking();
     setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null); setReward(null); setComment("");
     if (voiceEnabled) speak(`${next.name}: ${legendQuote(lang, next)}`, FEMALE_LEGENDS.includes(next.name));
   }
@@ -114,13 +114,16 @@ function LegendsPage() {
     const moves = game.history({ verbose: true });
     const last = moves[moves.length - 1];
     if (!last) return;
-    const announce = (line: string, urgent = false) => {
-      if (!urgent && moves.length - lastSpokenPly.current < 3) return;
-      lastSpokenPly.current = moves.length; setComment(line);
+    const announce = (event: DuelEvent) => {
+      const now = Date.now();
+      if (!shouldAnnounceDuelComment(event, moves.length, now, lastComment.current)) return;
+      if (voiceEnabled && window.speechSynthesis?.speaking) return;
+      const line = duelComment(rival, event, Math.floor(moves.length / 2));
+      lastComment.current = { ply: moves.length, at: now }; setComment(line);
       if (voiceEnabled) speak(line, FEMALE_LEGENDS.includes(rival.name));
     };
     if (last.color === "b" && game.isCheck()) {
-      announce(duelComment(rival, "check"), true); return;
+      announce("check"); return;
     }
     const white = last.color === "w" ? last : moves[moves.length - 2];
     if (!white || white.color !== "w") return;
@@ -134,9 +137,9 @@ function LegendsPage() {
       if (!after || controller.signal.aborted) return;
       evaluatedWhite.current = key;
       const event = classifyDuelMove(before, after, white.from + white.to + (white.promotion ?? ""));
-      if (event === "blunder") announce(duelComment(rival, event), true);
-      else if (last.color === "w" && imminentThreat(white.after, after)) announce(duelComment(rival, "threat"), true);
-      else if (event) announce(duelComment(rival, event));
+      if (event === "blunder") announce(event);
+      else if (last.color === "w" && imminentThreat(white.after, after)) announce("threat");
+      else if (event) announce(event);
     })();
     return () => controller.abort();
   }, [game, rival, voiceEnabled]);
