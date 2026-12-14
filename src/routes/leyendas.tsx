@@ -9,7 +9,9 @@ import { makeRewardCode, type RewardCode } from "@/lib/diagonal-code";
 import { Button } from "@/components/ui/button";
 import { ChessBoard } from "@/components/ChessBoard";
 import { createEngine } from "@/lib/engine";
-import { LEGENDS, ERAS, applyResult, engineSettings, loadProgress, saveProgress, type Legend, type Progress } from "@/lib/legends";
+import { LEGENDS, ERAS, applyResult, engineSettings, isLegendUnlocked, loadProgress, saveProgress, type Legend, type Progress } from "@/lib/legends";
+import { assessDuelPosition, classifyDuelMove, imminentThreat, duelComment, defeatComment } from "@/lib/legend-commentary";
+import { SaveDuelGame } from "@/components/SaveDuelGame";
 import { BIOS } from "@/lib/legend-bios";
 import { BOARD_THEMES, PIECE_SETS, loadBoardStyle, saveBoardStyle, type BoardStyle } from "@/lib/board-themes";
 
@@ -70,6 +72,10 @@ function LegendsPage() {
   const [result, setResult] = useState("");
   const [medal, setMedal] = useState<Legend | null>(null);
   const [reward, setReward] = useState<RewardCode | null>(null);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [comment, setComment] = useState("");
+  const evaluatedWhite = useRef("");
+  const lastSpokenPly = useRef(-3);
   const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
   const recorded = useRef(false);
   const fen = game.fen();
@@ -78,13 +84,14 @@ function LegendsPage() {
   function updateStyle(s: BoardStyle) { setBoardStyle(s); saveBoardStyle(s); }
 
   function start(next: Legend) {
-    if (next.n > progress.unlocked) return;
+    if (!isLegendUnlocked(progress, next.n)) return;
     if (rival && !game.isGameOver() && game.history().length && !window.confirm("¿Abandonar la partida actual?")) return;
     const fresh = new Chess();
     fresh.header("Event", "Duelo de leyendas", "White", "Jugador", "Black", next.name, "Result", "*");
     recorded.current = false;
-    setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null);
-    speak(`${next.name}: ${legendQuote(lang, next)}`, FEMALE_LEGENDS.includes(next.name));
+    evaluatedWhite.current = ""; lastSpokenPly.current = -3; stopSpeaking();
+    setRival(next); setGame(fresh); setSelected(null); setResult(""); setEngineError(""); setMedal(null); setReward(null); setComment("");
+    if (voiceEnabled) speak(`${next.name}: ${legendQuote(lang, next)}`, FEMALE_LEGENDS.includes(next.name));
   }
 
   function finish(next: Chess) {
@@ -96,8 +103,43 @@ function LegendsPage() {
     saveProgress(updated); setProgress(updated);
     next.header("Result", won ? "1-0" : lost ? "0-1" : "1/2-1/2");
     setResult(won ? legendText(lang, "victoria") : lost ? legendText(lang, "derrota") : legendText(lang, "tablas"));
-    if (won) { setMedal(rival); setReward(makeRewardCode(rival.n)); speak(`${legendText(lang, "enhorabuena")} ${rival.name}. ${legendBio(lang, rival.n)}`, FEMALE_LEGENDS.includes(rival.name)); }
+    if (won) {
+      const line = defeatComment(rival); setComment(line); setMedal(rival); setReward(makeRewardCode(rival.n));
+      if (voiceEnabled) speak(`${line} ${legendBio(lang, rival.n)}`, FEMALE_LEGENDS.includes(rival.name));
+    }
   }
+
+  useEffect(() => {
+    if (!rival || game.isGameOver()) return;
+    const moves = game.history({ verbose: true });
+    const last = moves[moves.length - 1];
+    if (!last) return;
+    const announce = (line: string, urgent = false) => {
+      if (!urgent && moves.length - lastSpokenPly.current < 3) return;
+      lastSpokenPly.current = moves.length; setComment(line);
+      if (voiceEnabled) speak(line, FEMALE_LEGENDS.includes(rival.name));
+    };
+    if (last.color === "b" && game.isCheck()) {
+      announce(duelComment(rival, "check"), true); return;
+    }
+    const white = last.color === "w" ? last : moves[moves.length - 2];
+    if (!white || white.color !== "w") return;
+    const key = `${rival.n}:${moves.length - (last.color === "b" ? 1 : 0)}:${white.after}`;
+    if (evaluatedWhite.current === key) return;
+    const controller = new AbortController();
+    void (async () => {
+      const before = await assessDuelPosition(white.before, controller.signal);
+      if (!before || controller.signal.aborted) return;
+      const after = await assessDuelPosition(white.after, controller.signal);
+      if (!after || controller.signal.aborted) return;
+      evaluatedWhite.current = key;
+      const event = classifyDuelMove(before, after, white.from + white.to + (white.promotion ?? ""));
+      if (event === "blunder") announce(duelComment(rival, event), true);
+      else if (last.color === "w" && imminentThreat(white.after, after)) announce(duelComment(rival, "threat"), true);
+      else if (event) announce(duelComment(rival, event));
+    })();
+    return () => controller.abort();
+  }, [game, rival, voiceEnabled]);
 
   function play(square: string) {
     if (!rival || thinking || game.turn() !== "w" || game.isGameOver()) return;
@@ -196,7 +238,7 @@ function LegendsPage() {
           <div className="flex items-start gap-2">
             <blockquote className="flex-1 border-l-2 border-primary pl-4 text-lg">«{rival.quote}»</blockquote>
             <Button size="icon" variant="outline" aria-label="Escuchar frase" onClick={() => speak(`${rival.name}: ${rival.quote}`, FEMALE_LEGENDS.includes(rival.name))}><Volume2 /></Button>
-            <Button size="icon" variant="outline" aria-label="Silenciar" onClick={stopSpeaking}><VolumeX /></Button>
+            <Button size="icon" variant="outline" aria-label={voiceEnabled ? "Silenciar comentarios" : "Activar comentarios hablados"} aria-pressed={voiceEnabled} onClick={() => { setVoiceEnabled(!voiceEnabled); stopSpeaking(); }}>{voiceEnabled ? <VolumeX /> : <Volume2 />}</Button>
           </div>
           {medal && <div role="dialog" aria-label="Medalla de logro" className="space-y-3 rounded-lg border-2 border-primary bg-card p-4 text-center shadow-lg">
             <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full border-4 border-primary bg-primary/15 text-5xl">{medal.emoji}</div>
@@ -205,7 +247,7 @@ function LegendsPage() {
             <p className="text-sm">{BIOS[medal.n - 1]}</p>
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="outline" onClick={() => speak(legendBio(lang, medal.n), FEMALE_LEGENDS.includes(medal.name))}><Volume2 />{t("volver_escuchar")}</Button>
-              {LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />{t("siguiente_rival")}</Button>}
+              {medal.n % 10 !== 0 && LEGENDS[medal.n] && <Button onClick={() => start(LEGENDS[medal.n]!)}><Swords />{t("siguiente_rival")}</Button>}
             </div>
             {reward && <div className="space-y-2 text-left">
               <p className="text-sm font-semibold">Código de mejora para Diagonal</p>
@@ -217,17 +259,19 @@ function LegendsPage() {
             </div>}
           </div>}
           <p role="status" className="font-semibold">{result || (thinking ? `${rival.name} está pensando…` : game.turn() === "w" ? (game.isCheck() ? "Estás en jaque · Tu turno" : "Tu turno · Blancas") : "Turno de las negras")}</p>
+          {comment && <div className="rounded-lg border border-border bg-card p-3 text-sm"><p aria-live="polite">{rival.name}: {comment}</p><p className="mt-2 text-xs text-muted-foreground">Diálogo inspirado en el personaje. Valoración orientativa de Stockfish.</p><Button size="sm" variant="ghost" aria-label="Escuchar comentario" onClick={() => speak(comment, FEMALE_LEGENDS.includes(rival.name))}><Volume2 />Escuchar</Button></div>}
           {engineError && <div role="alert" className="space-y-2 text-destructive"><p>{engineError}</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}><RefreshCw />{t("reintentar")}</Button></div>}
           <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => start(rival)}><RefreshCw />{t("nueva_partida")}</Button><Button variant="outline" disabled={!game.history().length} onClick={download}><Download />{t("descargar_pgn_duelo")}</Button></div>
+          <SaveDuelGame pgn={game.pgn()} disabled={!game.history().length} />
           <p className="max-h-60 overflow-auto break-words font-mono text-sm" aria-label="Jugadas de la partida">{game.history().map((san, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}${san}`).join(" ")}</p>
         </div>
       </section>}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-2xl">{t("elige_rival")}</h2><span className="text-sm text-muted-foreground">{Math.min(progress.unlocked, 40)} / 40 desbloqueados</span></div>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2"><h2 className="font-display text-2xl">{t("elige_rival")}</h2><span className="text-sm text-muted-foreground">{LEGENDS.filter((legend) => isLegendUnlocked(progress, legend.n)).length} / 40 desbloqueados</span><p className="w-full text-sm text-muted-foreground">Empieza por el primer rival de cualquier era. Cada victoria abre el siguiente de ese bloque.</p></div>
       {ERAS.map((era, i) => <section key={era} className="mb-8">
         <h3 className="mb-3 font-display text-xl">Era {i + 1} · {era}</h3>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {LEGENDS.filter((legend) => legend.era === i + 1).map((legend) => {
-            const locked = legend.n > progress.unlocked;
+            const locked = !isLegendUnlocked(progress, legend.n);
             const record = progress.record[legend.n];
             return <Button key={legend.n} variant={rival?.n === legend.n ? "default" : "outline"} disabled={locked} onClick={() => start(legend)} className="h-auto min-h-32 w-full flex-col whitespace-normal px-3 py-4 text-center" aria-label={`${legend.n}. ${legend.name}${locked ? " · Bloqueado" : " · Jugar"}`}>
               <span className="text-3xl" aria-hidden="true">{legend.emoji}</span>

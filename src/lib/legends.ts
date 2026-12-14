@@ -73,10 +73,16 @@ export function loadProgress(): Progress {
 }
 export function saveProgress(p: Progress) { localStorage.setItem(KEY, JSON.stringify(p)); }
 
-/** Apply a result; a win against the highest unlocked rival unlocks the next. */
+/** Each era has its own entry point; legacy progress remains playable. */
+export function isLegendUnlocked(p: Progress, n: number): boolean {
+  if (n < 1 || n > LEGENDS.length) return false;
+  return n <= p.unlocked || (n - 1) % 10 === 0 || (p.record[n - 1]?.w ?? 0) > 0;
+}
+
+/** Apply a result without opening unrelated eras or skipping their rivals. */
 export function applyResult(p: Progress, n: number, res: "w" | "d" | "l"): Progress {
   const r = { w: 0, d: 0, l: 0, ...p.record[n] };
   r[res]++;
-  const unlocked = res === "w" && n === p.unlocked && n < LEGENDS.length ? n + 1 : p.unlocked;
+  const unlocked = res === "w" && n === p.unlocked && n % 10 !== 0 && n < LEGENDS.length ? n + 1 : p.unlocked;
   return { unlocked, record: { ...p.record, [n]: r } };
 }

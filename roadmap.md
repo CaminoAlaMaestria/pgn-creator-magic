@@ -25,3 +25,7 @@
 - [x] Restaurar icono anterior, descargable PNG 512×512
 - [x] 4 capturas teléfono PNG 1080×1920
 - [ ] Bases PGN (magistral y propias) guardadas en la nube
+- [x] Abrir el primer rival de cada era y desbloquear el siguiente dentro del bloque
+- [x] Guardar partidas de Duelo de Leyendas en Mis bases PGN
+- [x] Comentarios hablados de los rivales según jugadas y al perder
+- [x] Verificar progresión, guardado y comentarios con pruebas y navegador
