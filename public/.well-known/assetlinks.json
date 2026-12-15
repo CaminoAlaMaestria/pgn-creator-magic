@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.lovable.pgn_creator_magic.twa",
+      "sha256_cert_fingerprints": [
+        "B1:B3:A2:04:0C:0E:18:4B:85:A1:31:D2:AD:A9:0D:57:0A:BC:5C:1D:76:AF:DB:B8:A6:6C:00:0D:84:7E:85:E3",
+        "0C:D9:7E:97:01:47:7F:D6:33:AD:31:06:01:D8:17:9D:39:DB:0D:A0:4C:BF:6E:F7:89:A0:66:6C:C6:C4:4D:42",
+        "B2:87:AE:5F:3C:CA:DD:CA:B5:16:35:F3:FF:5E:A1:ED:5E:4F:11:5C:0B:62:32:36:45:33:03:8C:99:34:C2:3D"
+      ]
+    }
+  }
+]
