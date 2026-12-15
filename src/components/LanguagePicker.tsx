@@ -31,21 +31,18 @@ export function LanguagePicker({ lang, auto, onChange }: { lang: LangCode; auto:
 
 /** Hook sencillo: idioma efectivo + función t(key, vars) + recargar al cambiar. */
 export function useLang(): { lang: LangCode; auto: boolean; t: (k: string, vars?: Record<string, string | number>) => string; reload: () => void } {
-  const [saved, setSaved] = useState<LangCode | "auto">("auto");
-  const [device, setDevice] = useState<LangCode>("en");
-  function reload() { setSaved(loadLang()); setDevice(deviceLang()); }
+  const [saved, setSaved] = useState(loadLang);
   useEffect(() => {
-    const on = () => { setSaved(loadLang()); setDevice(deviceLang()); };
-    on();
+    const on = () => setSaved(loadLang());
     window.addEventListener("pgn-lang", on);
     return () => window.removeEventListener("pgn-lang", on);
   }, []);
   const auto = saved === "auto";
-  const lang = auto ? device : saved;
+  const lang = auto ? deviceLang() : saved;
   return {
     lang,
     auto,
     t: (k, vars) => tr(lang, k, vars),
-    reload,
+    reload: () => setSaved(loadLang()),
   };
 }

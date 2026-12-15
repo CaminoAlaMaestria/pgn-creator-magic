@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as EscuelaRouteImport } from './routes/escuela'
 import { Route as LeyendasRouteImport } from './routes/leyendas'
 import { Route as LibrosRouteImport } from './routes/libros'
 import { Route as PrivacidadRouteImport } from './routes/privacidad'
@@ -17,6 +18,11 @@ import { Route as PrivacidadRouteImport } from './routes/privacidad'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EscuelaRoute = EscuelaRouteImport.update({
+  id: '/escuela',
+  path: '/escuela',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LeyendasRoute = LeyendasRouteImport.update({
@@ -37,12 +43,14 @@ const PrivacidadRoute = PrivacidadRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/escuela': typeof EscuelaRoute
   '/leyendas': typeof LeyendasRoute
   '/libros': typeof LibrosRoute
   '/privacidad': typeof PrivacidadRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/escuela': typeof EscuelaRoute
   '/leyendas': typeof LeyendasRoute
   '/libros': typeof LibrosRoute
   '/privacidad': typeof PrivacidadRoute
@@ -50,20 +58,22 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/escuela': typeof EscuelaRoute
   '/leyendas': typeof LeyendasRoute
   '/libros': typeof LibrosRoute
   '/privacidad': typeof PrivacidadRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/leyendas' | '/libros' | '/privacidad'
+  fullPaths: '/' | '/escuela' | '/leyendas' | '/libros' | '/privacidad'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/leyendas' | '/libros' | '/privacidad'
-  id: '__root__' | '/' | '/leyendas' | '/libros' | '/privacidad'
+  to: '/' | '/escuela' | '/leyendas' | '/libros' | '/privacidad'
+  id: '__root__' | '/' | '/escuela' | '/leyendas' | '/libros' | '/privacidad'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  EscuelaRoute: typeof EscuelaRoute
   LeyendasRoute: typeof LeyendasRoute
   LibrosRoute: typeof LibrosRoute
   PrivacidadRoute: typeof PrivacidadRoute
@@ -76,6 +86,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/escuela': {
+      id: '/escuela'
+      path: '/escuela'
+      fullPath: '/escuela'
+      preLoaderRoute: typeof EscuelaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/leyendas': {
@@ -104,6 +121,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  EscuelaRoute: EscuelaRoute,
   LeyendasRoute: LeyendasRoute,
   LibrosRoute: LibrosRoute,
   PrivacidadRoute: PrivacidadRoute,

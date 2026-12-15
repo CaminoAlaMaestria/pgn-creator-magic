@@ -602,11 +602,14 @@ function Index() {
               <LanguagePicker lang={lang} auto={auto} onChange={reload} />
               <ThemeToggle />
             </div>
-            {/* Segunda fila: Duelo de leyendas y Biblioteca, cada uno en su recuadro. */}
+            {/* Accesos secundarios: Duelo y Biblioteca comparten fila; el aula tiene la suya. */}
             <div className="mt-2 grid grid-cols-2 gap-2">
               <Link to="/leyendas" className="flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-2 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">⚔️ {t("duelo")}</Link>
               <Link to="/libros" className="flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-2 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">📚 {t("biblioteca")}</Link>
             </div>
+            <Link to="/escuela" className="mt-2 flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-3 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">
+              ♟ Escuela de Ajedrez · Primitiva Xàtiva
+            </Link>
           </div>
           {pgn && (
             <div className="flex gap-2">
