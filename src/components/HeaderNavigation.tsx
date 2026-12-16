@@ -18,7 +18,7 @@ export function HeaderNavigation({
   const sections = [
     { to: "/leyendas", label: duelLabel, icon: Swords },
     { to: "/libros", label: libraryLabel, icon: BookOpen },
-    { to: "/escuela", label: "Escuela de Ajedrez · Primitiva Xàtiva", icon: GraduationCap },
+    { to: "/escuela", label: "Escuela de Ajedrez", icon: GraduationCap },
     { to: "/curso-iniciacion", label: "Curso de iniciación · 3–10 años", icon: Baby },
   ] as const;
 

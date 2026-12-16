@@ -10,7 +10,7 @@ export const Route = createFileRoute("/escuela")({
       {
         name: "description",
         content:
-          "Accede al Aula de Ajedrez de Primitiva Xàtiva: campeones, Apertura Española y clases interactivas.",
+          "Accede al Aula de Ajedrez: campeones, Apertura Española y clases interactivas.",
       },
     ],
   }),
@@ -34,7 +34,7 @@ function SchoolSection() {
             <GraduationCap className="hidden h-7 w-7 shrink-0 text-primary sm:block" />
             <div className="min-w-0">
               <h1 className="truncate font-display text-lg font-semibold sm:text-xl">
-                Escuela de Ajedrez · Primitiva Xàtiva
+                Escuela de Ajedrez
               </h1>
               <p className="hidden text-xs text-muted-foreground sm:block">
                 Campeones, Apertura Española y clases interactivas
@@ -57,7 +57,7 @@ function SchoolSection() {
 
       <section className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col px-2 py-3 sm:px-5 sm:py-4">
         <iframe
-          title="Aula de Ajedrez de Primitiva Xàtiva"
+          title="Aula de Ajedrez"
           src={SCHOOL_URL}
           loading="eager"
           referrerPolicy="strict-origin-when-cross-origin"
