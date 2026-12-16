@@ -46,7 +46,7 @@ export function PgnEditor({ value, onChange, errors }: {
 
   return (
     <div className="pgn-editor relative">
-      <pre ref={mirrorRef} aria-hidden="true" className="pgn-editor-mirror pointer-events-none absolute inset-0 m-0 overflow-hidden rounded-md border border-transparent px-3 py-2 font-mono text-sm">{segments}{"\n"}</pre>
+      <pre ref={mirrorRef} aria-hidden="true" className="pgn-editor-mirror pointer-events-none absolute inset-0 m-0 overflow-hidden rounded-md border border-transparent px-3 py-2 font-mono text-sm"><span>{segments}{"\n"}</span></pre>
       <Textarea
         aria-label="Editor PGN"
         aria-invalid={errors.length > 0}

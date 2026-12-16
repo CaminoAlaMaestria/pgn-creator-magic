@@ -1,5 +1,6 @@
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { HeaderNavigation } from "@/components/HeaderNavigation";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { useServerFn } from "@tanstack/react-start";
@@ -598,18 +599,11 @@ function Index() {
                 <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{t("app_sub")}</p>
               </div>
             </div>
-            <div className="mt-2 flex items-center gap-2">
-              <LanguagePicker lang={lang} auto={auto} onChange={reload} />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <LanguagePicker lang={lang} auto={auto} onChange={reload} compact />
               <ThemeToggle />
+              <HeaderNavigation duelLabel={t("duelo")} libraryLabel={t("biblioteca")} />
             </div>
-            {/* Accesos secundarios: Duelo y Biblioteca comparten fila; el aula tiene la suya. */}
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <Link to="/leyendas" className="flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-2 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">⚔️ {t("duelo")}</Link>
-              <Link to="/libros" className="flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-2 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">📚 {t("biblioteca")}</Link>
-            </div>
-            <Link to="/escuela" className="mt-2 flex min-h-10 w-full items-center justify-center rounded-md border border-primary px-3 py-1.5 text-center text-xs font-semibold leading-tight text-primary hover:bg-primary/10 sm:text-sm">
-              ♟ Escuela de Ajedrez · Primitiva Xàtiva
-            </Link>
           </div>
           {pgn && (
             <div className="flex gap-2">

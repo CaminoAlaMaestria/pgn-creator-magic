@@ -24,3 +24,4 @@
 
 
 - Resolve device language and saved language only after hydration in useLang, so SSR and first client render match.
+- Keep home section links in HeaderNavigation, sharing destinations and labels between icon shortcuts and the dropdown so both navigation options stay consistent.
