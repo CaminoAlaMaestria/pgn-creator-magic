@@ -10,9 +10,11 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   Flag,
   Lock,
   RefreshCw,
+  Share2,
   Swords,
   Undo2,
   Volume2,
@@ -82,6 +84,24 @@ function speak(text: string, female = false) {
 }
 function stopSpeaking() {
   if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+}
+
+async function shareOrCopy(data: ShareData, copiedMessage: string) {
+  const fallbackText = [data.text, data.url].filter(Boolean).join("\n\n");
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share(data);
+      return;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(fallbackText);
+    toast.success(copiedMessage);
+  } catch {
+    toast.error("No se pudo compartir ni copiar el contenido.");
+  }
 }
 
 let audioCtx: AudioContext | null = null;
@@ -460,7 +480,7 @@ function LegendsPage() {
   }
 
   function resign() {
-    if (!rival || !totalPlies || result || game.isGameOver() || reviewing) return;
+    if (!rival || result || game.isGameOver() || reviewing) return;
     if (!window.confirm(`¿Rendirte contra ${rival.name}? Se registrará como derrota.`)) return;
     const next = new Chess();
     try {
@@ -697,6 +717,31 @@ function LegendsPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function shareGame() {
+    if (!rival || !totalPlies) return;
+    const url = new URL("/leyendas", window.location.origin).toString();
+    void shareOrCopy(
+      {
+        title: `Partida contra ${rival.name} · PGN Scribe`,
+        text: `Partida PGN contra ${rival.name}:\n\n${game.pgn()}`,
+        url,
+      },
+      "PGN y enlace copiados",
+    );
+  }
+
+  function shareApp() {
+    const url = new URL("/leyendas", window.location.origin).toString();
+    void shareOrCopy(
+      {
+        title: "PGN Scribe · Duelo de leyendas",
+        text: "Juega al ajedrez contra leyendas en PGN Scribe.",
+        url,
+      },
+      "Enlace a PGN Scribe copiado",
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border">
@@ -757,6 +802,8 @@ function LegendsPage() {
                     style={boardStyle}
                     onSquare={reviewing ? undefined : play}
                     arrow={reviewing ? undefined : selected ? selected + selected : undefined}
+                    selectedSquare={reviewing ? null : selected}
+                    showLegalMoves={!reviewing}
                   />
                 </div>
                 <EvaluationBar
@@ -808,6 +855,12 @@ function LegendsPage() {
                   <Undo2 />
                   Deshacer jugada
                 </Button>
+                {!result && !gameOver && (
+                  <Button size="sm" variant="destructive" disabled={reviewing} onClick={resign}>
+                    <Flag />
+                    Rendirse
+                  </Button>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">
                 {reviewing
@@ -979,17 +1032,16 @@ function LegendsPage() {
                   <Download />
                   {t("descargar_pgn_duelo")}
                 </Button>
-                {!result && !gameOver && totalPlies > 0 && (
-                  <Button
-                    variant="outline"
-                    className="text-destructive hover:text-destructive"
-                    disabled={reviewing}
-                    onClick={resign}
-                  >
-                    <Flag />
-                    Rendirse
+                {totalPlies > 0 && (
+                  <Button variant="outline" onClick={shareGame}>
+                    <Share2 />
+                    Compartir partida
                   </Button>
                 )}
+                <Button variant="outline" onClick={shareApp}>
+                  <ExternalLink />
+                  Compartir app
+                </Button>
               </div>
               <SaveDuelGame pgn={game.pgn()} disabled={!totalPlies} />
               <div

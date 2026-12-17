@@ -29,15 +29,19 @@ export function MoveBoard({
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const game = useMemo(() => { try { return new Chess(fen); } catch { return new Chess(); } }, [fen]);
+  const game = useMemo(() => {
+    try {
+      return new Chess(fen);
+    } catch {
+      return new Chess();
+    }
+  }, [fen]);
   const white = game.turn() === "w";
 
-  useEffect(() => { setSel(null); setError(""); }, [fen]);
-
-  const targets = useMemo(() => {
-    if (!sel) return [] as string[];
-    try { return game.moves({ square: sel as never, verbose: true }).map((m) => m.to); } catch { return []; }
-  }, [sel, fen]);
+  useEffect(() => {
+    setSel(null);
+    setError("");
+  }, [fen]);
 
   function click(sq: string) {
     setError("");
@@ -51,7 +55,10 @@ export function MoveBoard({
       } catch {
         // No era una jugada legal: si hay una pieza propia, se cambia la selección.
         const piece = c.get(sq as never);
-        if (piece && piece.color === c.turn()) { setSel(sq); return; }
+        if (piece && piece.color === c.turn()) {
+          setSel(sq);
+          return;
+        }
         setError(`${sel}→${sq}`);
         setSel(null);
         return;
@@ -68,21 +75,23 @@ export function MoveBoard({
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium">{title}</p>
         <p className="text-xs text-muted-foreground">
-          {white ? "♙" : "♟"} {(Number(fen.split(" ")[5] ?? 1) || 1)}{white ? "." : "…"}
+          {white ? "♙" : "♟"} {Number(fen.split(" ")[5] ?? 1) || 1}
+          {white ? "." : "…"}
         </p>
       </div>
       <div className="mx-auto max-w-[520px]">
-        <ChessBoard fen={fen} style={style} onSquare={click} marks={Object.fromEntries(targets.map((t) => [t, "Y"]))} />
+        <ChessBoard fen={fen} style={style} onSquare={click} selectedSquare={sel} showLegalMoves />
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {last && (
           <span className="rounded bg-muted px-2 py-1">
-            {sans.length}{" "}
-            <MoveGlyph san={last} white={sans.length % 2 === 1} />
+            {sans.length} <MoveGlyph san={last} white={sans.length % 2 === 1} />
           </span>
         )}
         {onUndo && (
-          <Button size="sm" variant="outline" onClick={onUndo} disabled={!sans.length}>↶ {undoLabel}</Button>
+          <Button size="sm" variant="outline" onClick={onUndo} disabled={!sans.length}>
+            ↶ {undoLabel}
+          </Button>
         )}
         {error && <span className="text-destructive">{error}</span>}
       </div>
