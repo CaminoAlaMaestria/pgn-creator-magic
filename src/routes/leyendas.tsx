@@ -1,15 +1,20 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { LanguagePicker, useLang } from "@/components/LanguagePicker";
 import { legendText, legendQuote, legendBio } from "@/lib/legend-i18n";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import {
   ArrowLeft,
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
+  Flag,
   Lock,
   RefreshCw,
   Swords,
+  Undo2,
   Volume2,
   VolumeX,
   Medal,
@@ -40,6 +45,12 @@ import {
   type DuelEvent,
 } from "@/lib/legend-commentary";
 import { SaveDuelGame } from "@/components/SaveDuelGame";
+import { LegendReviewPanel } from "@/components/LegendReviewPanel";
+import {
+  analyzeLegendGame,
+  pliesToUndoLastPlayerTurn,
+  type LegendGameReview,
+} from "@/lib/legend-review";
 import { BIOS } from "@/lib/legend-bios";
 import {
   BOARD_THEMES,
@@ -116,6 +127,72 @@ export const Route = createFileRoute("/leyendas")({
   component: LegendsPage,
 });
 
+type DisplayEvaluation = { cp: number; mate: boolean; label?: string };
+
+function formatEvaluation(evaluation: DisplayEvaluation | null) {
+  if (!evaluation) return "—";
+  if (evaluation.label) return "—";
+  if (evaluation.mate) return evaluation.cp > 0 ? "+M" : "−M";
+  const pawns = evaluation.cp / 100;
+  return `${pawns > 0 ? "+" : pawns < 0 ? "−" : ""}${Math.abs(pawns).toFixed(1)}`;
+}
+
+function EvaluationBar({
+  evaluation,
+  rivalName,
+  loading,
+}: {
+  evaluation: DisplayEvaluation | null;
+  rivalName: string;
+  loading: boolean;
+}) {
+  const whitePercent = !evaluation
+    ? 50
+    : evaluation.mate
+      ? evaluation.cp > 0
+        ? 100
+        : 0
+      : Math.max(2, Math.min(98, 100 / (1 + Math.exp(-evaluation.cp / 250))));
+  const lead = !evaluation
+    ? loading
+      ? "Calculando…"
+      : "Sin valoración"
+    : evaluation.label
+      ? `${rivalName} gana por rendición`
+      : evaluation.mate
+        ? evaluation.cp > 0
+          ? "Mate para ti"
+          : "Mate para la leyenda"
+        : Math.abs(evaluation.cp) < 30
+          ? "Igualado"
+          : evaluation.cp > 0
+            ? "Tú vas ganando"
+            : `${rivalName} va ganando`;
+
+  return (
+    <aside
+      className="flex w-[4.5rem] shrink-0 flex-col items-center gap-1 text-center text-[10px]"
+      aria-label={`Ventaja de la partida: ${lead}. Evaluación ${formatEvaluation(evaluation)} peones desde el punto de vista de blancas.`}
+    >
+      <span className="max-w-full truncate font-medium" title={rivalName}>
+        Rival
+      </span>
+      <div className="relative flex min-h-40 w-7 flex-1 flex-col overflow-hidden rounded border border-border bg-zinc-800 shadow-inner">
+        <div
+          className="absolute inset-x-0 bottom-0 bg-white transition-[height] duration-500"
+          style={{ height: `${whitePercent}%` }}
+        />
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-red-500/70" />
+      </div>
+      <span className="font-mono text-xs font-bold" aria-live="polite">
+        {evaluation ? formatEvaluation(evaluation) : loading ? "…" : "—"}
+      </span>
+      <span className="max-w-full truncate font-medium">Tú</span>
+      <span className="text-muted-foreground">{lead}</span>
+    </aside>
+  );
+}
+
 function LegendsPage() {
   const { lang, auto, t, reload } = useLang();
   const [progress, setProgress] = useState<Progress>({ unlocked: 1, record: {} });
@@ -133,15 +210,47 @@ function LegendsPage() {
   const evaluatedWhite = useRef("");
   const lastComment = useRef({ ply: 0, at: 0 });
   const [boardStyle, setBoardStyle] = useState<BoardStyle>({ theme: "wood", pieces: "cburnett" });
+  const [viewPly, setViewPly] = useState<number | null>(null);
+  const [positionEvaluation, setPositionEvaluation] = useState<DisplayEvaluation | null>(null);
+  const [evaluating, setEvaluating] = useState(false);
+  const [review, setReview] = useState<LegendGameReview | null>(null);
+  const [reviewRunning, setReviewRunning] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  const [reviewProgress, setReviewProgress] = useState({ completed: 0, total: 0 });
   const recorded = useRef(false);
   const duelSection = useRef<HTMLElement>(null);
+  const reviewAbort = useRef<AbortController | null>(null);
+  const evaluationCache = useRef(new Map<string, DisplayEvaluation>());
+  const displayedFenRef = useRef("");
   const [scrollRequest, setScrollRequest] = useState(0);
   const fen = game.fen();
+  const moveHistory = game.history({ verbose: true });
+  const totalPlies = moveHistory.length;
+  const displayPly = Math.max(0, Math.min(viewPly ?? totalPlies, totalPlies));
+  const displayFen =
+    displayPly === 0
+      ? (moveHistory[0]?.before ?? new Chess().fen())
+      : (moveHistory[displayPly - 1]?.after ?? fen);
+  const reviewing = viewPly !== null;
+  const gameOver = game.isGameOver();
+  const checkmate = game.isCheckmate();
+  displayedFenRef.current = displayFen;
+
+  const rememberEvaluation = useCallback((positionFen: string, evaluation: DisplayEvaluation) => {
+    evaluationCache.current.set(positionFen, evaluation);
+    if (displayedFenRef.current === positionFen) {
+      setPositionEvaluation(evaluation);
+      setEvaluating(false);
+    }
+  }, []);
 
   useEffect(() => {
     setProgress(loadProgress());
     setBoardStyle(loadBoardStyle());
-    return stopSpeaking;
+    return () => {
+      reviewAbort.current?.abort();
+      stopSpeaking();
+    };
   }, []);
   useEffect(() => {
     if (!scrollRequest) return;
@@ -152,6 +261,99 @@ function LegendsPage() {
       block: "start",
     });
   }, [scrollRequest]);
+
+  useEffect(() => {
+    if (!rival) {
+      setPositionEvaluation(null);
+      setEvaluating(false);
+      return;
+    }
+
+    const reviewedPosition = review?.positions[displayPly];
+    if (reviewedPosition) {
+      const evaluation = { cp: reviewedPosition.cp, mate: reviewedPosition.mate };
+      evaluationCache.current.set(displayFen, evaluation);
+      setPositionEvaluation(evaluation);
+      setEvaluating(false);
+      return;
+    }
+
+    if (displayPly === 0) {
+      const evaluation = { cp: 0, mate: false };
+      evaluationCache.current.set(displayFen, evaluation);
+      setPositionEvaluation(evaluation);
+      setEvaluating(false);
+      return;
+    }
+
+    if (!reviewing && gameOver) {
+      const evaluation = {
+        cp: checkmate ? (game.turn() === "b" ? 10000 : -10000) : 0,
+        mate: checkmate,
+      };
+      evaluationCache.current.set(displayFen, evaluation);
+      setPositionEvaluation(evaluation);
+      setEvaluating(false);
+      return;
+    }
+
+    if (!reviewing && result) {
+      const evaluation = { cp: -10000, mate: false, label: "Rendición" };
+      evaluationCache.current.set(displayFen, evaluation);
+      setPositionEvaluation(evaluation);
+      setEvaluating(false);
+      return;
+    }
+
+    const cached = evaluationCache.current.get(displayFen);
+    if (cached) {
+      setPositionEvaluation(cached);
+      setEvaluating(false);
+      return;
+    }
+
+    if (!reviewing && !gameOver && !result && totalPlies % 2 === 1) {
+      // The commentary pass already evaluates the player's latest move and will share that score.
+      setPositionEvaluation(null);
+      setEvaluating(true);
+      return;
+    }
+
+    if (reviewRunning) {
+      setPositionEvaluation(null);
+      setEvaluating(true);
+      return;
+    }
+
+    const controller = new AbortController();
+    setPositionEvaluation(null);
+    setEvaluating(true);
+    void assessDuelPosition(displayFen, controller.signal)
+      .then((assessment) => {
+        if (controller.signal.aborted) return;
+        if (assessment)
+          rememberEvaluation(displayFen, { cp: assessment.cp, mate: assessment.mate });
+        else setEvaluating(false);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setEvaluating(false);
+      });
+    return () => controller.abort();
+  }, [
+    displayFen,
+    displayPly,
+    totalPlies,
+    game,
+    gameOver,
+    checkmate,
+    result,
+    reviewing,
+    review,
+    reviewRunning,
+    rival,
+    rememberEvaluation,
+  ]);
+
   function updateStyle(s: BoardStyle) {
     setBoardStyle(s);
     saveBoardStyle(s);
@@ -161,11 +363,14 @@ function LegendsPage() {
     if (!isLegendUnlocked(progress, next.n)) return;
     if (
       rival &&
+      !result &&
       !game.isGameOver() &&
       game.history().length &&
       !window.confirm("¿Abandonar la partida actual?")
     )
       return;
+    reviewAbort.current?.abort();
+    reviewAbort.current = null;
     const fresh = new Chess();
     fresh.header(
       "Event",
@@ -184,6 +389,15 @@ function LegendsPage() {
     setRival(next);
     setGame(fresh);
     setSelected(null);
+    setViewPly(null);
+    setPositionEvaluation({ cp: 0, mate: false });
+    setEvaluating(false);
+    evaluationCache.current.clear();
+    evaluationCache.current.set(fresh.fen(), { cp: 0, mate: false });
+    setReview(null);
+    setReviewRunning(false);
+    setReviewError("");
+    setReviewProgress({ completed: 0, total: 0 });
     setResult("");
     setEngineError("");
     setMedal(null);
@@ -220,8 +434,108 @@ function LegendsPage() {
     }
   }
 
+  function undoTurn() {
+    const moves = game.history({ verbose: true });
+    if (!rival || !moves.length || result || game.isGameOver()) return;
+    const removeCount = pliesToUndoLastPlayerTurn(moves.length);
+    const next = new Chess();
+    try {
+      next.loadPgn(game.pgn());
+      for (let i = 0; i < removeCount; i++) next.undo();
+      next.header("Result", "*");
+    } catch {
+      toast.error("No se pudo deshacer el turno. La partida se ha mantenido intacta.");
+      return;
+    }
+    recorded.current = false;
+    evaluatedWhite.current = "";
+    lastComment.current = { ply: next.history().length, at: Date.now() };
+    stopSpeaking();
+    setGame(next);
+    setViewPly(null);
+    setSelected(null);
+    setComment("");
+    setEngineError("");
+    setPositionEvaluation(evaluationCache.current.get(next.fen()) ?? null);
+  }
+
+  function resign() {
+    if (!rival || !totalPlies || result || game.isGameOver() || reviewing) return;
+    if (!window.confirm(`¿Rendirte contra ${rival.name}? Se registrará como derrota.`)) return;
+    const next = new Chess();
+    try {
+      next.loadPgn(game.pgn());
+      next.header("Result", "0-1", "Termination", "resignation");
+    } catch {
+      toast.error("No se pudo cerrar la partida. No se ha registrado la rendición.");
+      return;
+    }
+    const updated = applyResult(progress, rival.n, "l");
+    saveProgress(updated);
+    setProgress(updated);
+    recorded.current = true;
+    stopSpeaking();
+    setGame(next);
+    setResult(`Te has rendido. ${legendText(lang, "derrota")}`);
+    setPositionEvaluation({ cp: -10000, mate: false, label: "Rendición" });
+    setViewPly(null);
+    setSelected(null);
+    setComment("");
+    setMedal(null);
+    setReward(null);
+  }
+
+  async function analyzeGame() {
+    if (!result || !totalPlies || reviewRunning) return;
+    reviewAbort.current?.abort();
+    const controller = new AbortController();
+    reviewAbort.current = controller;
+    setReview(null);
+    setReviewError("");
+    setReviewRunning(true);
+    setReviewProgress({ completed: 0, total: totalPlies + 1 });
+    try {
+      const analysis = await analyzeLegendGame(
+        game.pgn(),
+        controller.signal,
+        (completed, total) => {
+          setReviewProgress({ completed, total });
+        },
+      );
+      if (!controller.signal.aborted) {
+        setReview(analysis);
+        setViewPly(null);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setReviewError(error instanceof Error ? error.message : "No se pudo analizar la partida.");
+    } finally {
+      if (reviewAbort.current === controller) {
+        reviewAbort.current = null;
+        setReviewRunning(false);
+      }
+    }
+  }
+
+  function cancelReview() {
+    reviewAbort.current?.abort();
+    reviewAbort.current = null;
+    setReviewRunning(false);
+    setEvaluating(false);
+  }
+
+  function reviewPly(ply: number) {
+    setSelected(null);
+    setViewPly(Math.max(0, Math.min(ply, totalPlies)));
+  }
+
+  function returnToLivePosition() {
+    setSelected(null);
+    setViewPly(null);
+  }
+
   useEffect(() => {
-    if (!rival || game.isGameOver()) return;
+    if (!rival || game.isGameOver() || result) return;
     const moves = game.history({ verbose: true });
     const last = moves[moves.length - 1];
     if (!last) return;
@@ -248,6 +562,7 @@ function LegendsPage() {
       if (!before || controller.signal.aborted) return;
       const after = await assessDuelPosition(white.after, controller.signal);
       if (!after || controller.signal.aborted) return;
+      rememberEvaluation(white.after, { cp: after.cp, mate: after.mate });
       evaluatedWhite.current = key;
       const event = classifyDuelMove(
         before,
@@ -259,10 +574,11 @@ function LegendsPage() {
       else if (event) announce(event);
     })();
     return () => controller.abort();
-  }, [game, rival, voiceEnabled]);
+  }, [game, rival, voiceEnabled, result, rememberEvaluation]);
 
   function play(square: string) {
-    if (!rival || thinking || game.turn() !== "w" || game.isGameOver()) return;
+    if (!rival || result || reviewing || thinking || game.turn() !== "w" || game.isGameOver())
+      return;
     if (selected) {
       const next = new Chess();
       next.loadPgn(game.pgn());
@@ -288,7 +604,7 @@ function LegendsPage() {
   }
 
   useEffect(() => {
-    if (!rival || game.turn() !== "b" || game.isGameOver()) {
+    if (!rival || result || reviewing || game.turn() !== "b" || game.isGameOver()) {
       setThinking(false);
       return;
     }
@@ -368,7 +684,7 @@ function LegendsPage() {
       if (timer) clearTimeout(timer);
       worker?.terminate();
     };
-  }, [fen, rival, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fen, rival, retry, result, reviewing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function download() {
     const url = URL.createObjectURL(
@@ -434,12 +750,72 @@ function LegendsPage() {
                   ))}
                 </select>
               </div>
-              <ChessBoard
-                fen={fen}
-                style={boardStyle}
-                onSquare={play}
-                arrow={selected ? selected + selected : undefined}
-              />
+              <div className="flex items-stretch gap-2">
+                <div className="min-w-0 flex-1">
+                  <ChessBoard
+                    fen={displayFen}
+                    style={boardStyle}
+                    onSquare={reviewing ? undefined : play}
+                    arrow={reviewing ? undefined : selected ? selected + selected : undefined}
+                  />
+                </div>
+                <EvaluationBar
+                  evaluation={
+                    review?.positions[displayPly]
+                      ? {
+                          cp: review.positions[displayPly]!.cp,
+                          mate: review.positions[displayPly]!.mate,
+                        }
+                      : positionEvaluation
+                  }
+                  rivalName={rival.name}
+                  loading={evaluating}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={displayPly === 0}
+                  onClick={() => reviewPly(displayPly - 1)}
+                >
+                  <ChevronLeft />
+                  Retroceder
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={displayPly >= totalPlies}
+                  onClick={() => reviewPly(displayPly + 1)}
+                >
+                  Avanzar
+                  <ChevronRight />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!reviewing}
+                  onClick={returnToLivePosition}
+                >
+                  Posición actual
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!totalPlies || !!result || gameOver || reviewing}
+                  onClick={undoTurn}
+                >
+                  <Undo2 />
+                  Deshacer jugada
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {reviewing
+                  ? `Revisión de solo lectura · posición ${displayPly} de ${totalPlies}`
+                  : evaluating
+                    ? "Evaluando posición con Stockfish…"
+                    : `Posición actual · ${displayPly} de ${totalPlies}`}
+              </p>
             </div>
             <div className="min-w-0 space-y-4">
               <h2 className="font-display text-3xl">
@@ -553,14 +929,18 @@ function LegendsPage() {
                 </div>
               )}
               <p role="status" className="font-semibold">
-                {result ||
-                  (thinking
-                    ? `${rival.name} está pensando…`
-                    : game.turn() === "w"
-                      ? game.isCheck()
-                        ? "Estás en jaque · Tu turno"
-                        : "Tu turno · Blancas"
-                      : "Turno de las negras")}
+                {reviewing
+                  ? displayPly === 0
+                    ? "Revisión de la posición inicial · solo lectura"
+                    : `Revisión de la jugada ${Math.ceil(displayPly / 2)} · solo lectura`
+                  : result ||
+                    (thinking
+                      ? `${rival.name} está pensando…`
+                      : game.turn() === "w"
+                        ? game.isCheck()
+                          ? "Estás en jaque · Tu turno"
+                          : "Tu turno · Blancas"
+                        : "Turno de las negras")}
               </p>
               {comment && (
                 <div className="rounded-lg border border-border bg-card p-3 text-sm">
@@ -595,22 +975,105 @@ function LegendsPage() {
                   <RefreshCw />
                   {t("nueva_partida")}
                 </Button>
-                <Button variant="outline" disabled={!game.history().length} onClick={download}>
+                <Button variant="outline" disabled={!totalPlies} onClick={download}>
                   <Download />
                   {t("descargar_pgn_duelo")}
                 </Button>
+                {!result && !gameOver && totalPlies > 0 && (
+                  <Button
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
+                    disabled={reviewing}
+                    onClick={resign}
+                  >
+                    <Flag />
+                    Rendirse
+                  </Button>
+                )}
               </div>
-              <SaveDuelGame pgn={game.pgn()} disabled={!game.history().length} />
-              <p
-                className="max-h-60 overflow-auto break-words font-mono text-sm"
+              <SaveDuelGame pgn={game.pgn()} disabled={!totalPlies} />
+              <div
+                className="max-h-60 overflow-auto rounded-md border border-border p-2"
                 aria-label="Jugadas de la partida"
               >
-                {game
-                  .history()
-                  .map((san, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}${san}`)
-                  .join(" ")}
-              </p>
+                <div className="flex flex-wrap gap-1 font-mono text-sm">
+                  {moveHistory.map((move, index) => {
+                    const ply = index + 1;
+                    const number = Math.ceil(ply / 2);
+                    const prefix = move.color === "w" ? `${number}.` : `${number}…`;
+                    return (
+                      <button
+                        key={ply}
+                        type="button"
+                        aria-label={`Ver jugada ${number}, ${move.san}, solo lectura`}
+                        aria-pressed={reviewing && displayPly === ply}
+                        onClick={() => reviewPly(ply)}
+                        className={`rounded px-1.5 py-0.5 hover:bg-accent ${reviewing && displayPly === ply ? "bg-primary/15 font-semibold text-primary" : ""}`}
+                      >
+                        {prefix} {move.san}
+                      </button>
+                    );
+                  })}
+                  {!moveHistory.length && (
+                    <span className="text-sm text-muted-foreground">
+                      Las jugadas aparecerán aquí.
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
+            {result && totalPlies > 0 && (
+              <div className="space-y-3 lg:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4">
+                  <div>
+                    <h3 className="font-display text-xl">¿Quieres revisar la partida?</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Stockfish analizará las posiciones y señalará las jugadas clave.
+                    </p>
+                  </div>
+                  {reviewRunning ? (
+                    <Button variant="outline" onClick={cancelReview}>
+                      Cancelar análisis
+                    </Button>
+                  ) : review ? (
+                    <Button variant="outline" onClick={analyzeGame}>
+                      <RefreshCw />
+                      Reanalizar
+                    </Button>
+                  ) : (
+                    <Button onClick={analyzeGame}>
+                      <BarChart3 />
+                      Analizar partida
+                    </Button>
+                  )}
+                  {reviewRunning && (
+                    <div className="w-full space-y-1" role="status" aria-live="polite">
+                      <p className="text-sm">
+                        Analizando posición {reviewProgress.completed} de {reviewProgress.total}…
+                      </p>
+                      <progress
+                        className="h-2 w-full accent-primary"
+                        max={reviewProgress.total || 1}
+                        value={reviewProgress.completed}
+                      />
+                    </div>
+                  )}
+                  {reviewError && (
+                    <p role="alert" className="w-full text-sm text-destructive">
+                      {reviewError}
+                    </p>
+                  )}
+                </div>
+                {review && (
+                  <LegendReviewPanel
+                    review={review}
+                    selectedPly={displayPly}
+                    rivalName={rival.name}
+                    onSelectPly={reviewPly}
+                  />
+                )}
+              </div>
+            )}
           </section>
         )}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
