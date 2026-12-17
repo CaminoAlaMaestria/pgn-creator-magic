@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Chess } from "chess.js";
 import {
   analyzeLegendGame,
+  classifyReviewCategories,
   classifyReviewMove,
   pliesToUndoLastPlayerTurn,
 } from "@/lib/legend-review";
@@ -23,6 +25,37 @@ describe("review move classifications", () => {
     expect(pliesToUndoLastPlayerTurn(2)).toBe(2);
     expect(pliesToUndoLastPlayerTurn(5)).toBe(1);
     expect(pliesToUndoLastPlayerTurn(6)).toBe(2);
+  });
+
+  it("groups opening, tactical, strategic, and endgame moves for the phase summary", () => {
+    const openingFen = new Chess().fen();
+    const endgameFen = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+    const base = {
+      beforeFen: openingFen,
+      afterFen: openingFen,
+      cpBefore: 0,
+      cpAfter: 0,
+    };
+    expect(classifyReviewCategories({ ...base, ply: 4, san: "Nf3" })).toEqual(["opening"]);
+    expect(
+      classifyReviewCategories({
+        ...base,
+        ply: 24,
+        san: "Bxh7+",
+        captured: "p",
+      }),
+    ).toEqual(["tactics"]);
+    expect(classifyReviewCategories({ ...base, ply: 24, san: "a3" })).toEqual(["strategy"]);
+    expect(
+      classifyReviewCategories({
+        ply: 24,
+        san: "Kf2",
+        beforeFen: endgameFen,
+        afterFen: endgameFen,
+        cpBefore: 0,
+        cpAfter: 0,
+      }),
+    ).toEqual(["endgame"]);
   });
 
   it("measures centipawn loss from the side-to-move perspective", () => {

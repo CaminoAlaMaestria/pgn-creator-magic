@@ -4,6 +4,7 @@ import { createEngine, parseInfo, type EngineLine } from "./engine";
 export const REVIEW_DEPTH = 8;
 
 export type ReviewQuality = "best" | "excellent" | "good" | "inaccuracy" | "mistake" | "blunder";
+export type ReviewCategory = "opening" | "tactics" | "strategy" | "endgame";
 export type ReviewPosition = {
   cp: number;
   score: string;
@@ -19,6 +20,7 @@ export type ReviewMove = {
   cpAfter: number;
   lossCp: number;
   quality: ReviewQuality;
+  categories: ReviewCategory[];
 };
 export type ReviewSideSummary = {
   counts: Record<ReviewQuality, number>;
@@ -58,6 +60,46 @@ export function pliesToUndoLastPlayerTurn(plyCount: number) {
   // A pending bot reply means the player's move is the only ply to retract.
   // After a bot reply, retract both that reply and the player's move.
   return plyCount % 2 === 1 ? 1 : Math.min(2, plyCount);
+}
+
+function isEndgamePosition(fen: string) {
+  const pieces = new Chess(fen)
+    .board()
+    .flat()
+    .filter((piece) => piece !== null);
+  const queens = pieces.filter((piece) => piece.type === "q").length;
+  return queens === 0 || pieces.length <= 10;
+}
+
+export function classifyReviewCategories({
+  ply,
+  san,
+  captured,
+  promotion,
+  beforeFen,
+  afterFen,
+  cpBefore,
+  cpAfter,
+}: {
+  ply: number;
+  san: string;
+  captured?: string | undefined;
+  promotion?: string | undefined;
+  beforeFen: string;
+  afterFen: string;
+  cpBefore: number;
+  cpAfter: number;
+}): ReviewCategory[] {
+  const endgame = isEndgamePosition(beforeFen) || isEndgamePosition(afterFen);
+  const opening = !endgame && Math.ceil(ply / 2) <= 10;
+  const tactics =
+    Boolean(captured || promotion) || /[+#]$/.test(san) || Math.abs(cpAfter - cpBefore) >= 100;
+  const categories: ReviewCategory[] = [];
+  if (opening) categories.push("opening");
+  if (tactics) categories.push("tactics");
+  if (endgame) categories.push("endgame");
+  if (!opening && !endgame && !tactics) categories.push("strategy");
+  return categories;
 }
 
 export function classifyReviewMove(
@@ -257,9 +299,11 @@ export async function analyzeLegendGame(
     const before = positions[index]!;
     const after = positions[index + 1]!;
     const uci = `${move.from}${move.to}${move.promotion ?? ""}`;
+    const beforeValue = evaluationValue(before);
+    const afterValue = evaluationValue(after);
     const classification = classifyReviewMove(
-      evaluationValue(before),
-      evaluationValue(after),
+      beforeValue,
+      afterValue,
       move.color,
       before.bestMove === uci,
     );
@@ -271,6 +315,16 @@ export async function analyzeLegendGame(
       cpBefore: before.cp,
       cpAfter: after.cp,
       ...classification,
+      categories: classifyReviewCategories({
+        ply: index + 1,
+        san: move.san,
+        captured: move.captured,
+        promotion: move.promotion,
+        beforeFen: move.before,
+        afterFen: move.after,
+        cpBefore: beforeValue,
+        cpAfter: afterValue,
+      }),
     };
   });
 

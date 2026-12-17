@@ -1,5 +1,11 @@
 import { Button } from "@/components/ui/button";
-import type { LegendGameReview, ReviewMove, ReviewQuality } from "@/lib/legend-review";
+import { CircleAlert, CircleCheck, CircleHelp, ThumbsUp } from "lucide-react";
+import type {
+  LegendGameReview,
+  ReviewCategory,
+  ReviewMove,
+  ReviewQuality,
+} from "@/lib/legend-review";
 
 const QUALITY: Record<ReviewQuality, { label: string; color: string }> = {
   best: { label: "Mejor", color: "text-emerald-600 dark:text-emerald-400" },
@@ -121,6 +127,121 @@ function SideSummary({
   );
 }
 
+const REVIEW_CATEGORIES: { key: ReviewCategory; label: string }[] = [
+  { key: "opening", label: "Apertura" },
+  { key: "tactics", label: "Tácticas" },
+  { key: "strategy", label: "Estrategia" },
+  { key: "endgame", label: "Final de partida" },
+];
+
+function CategoryCell({ moves }: { moves: ReviewMove[] }) {
+  if (!moves.length) return <span className="text-sm text-muted-foreground">— Sin jugadas</span>;
+
+  const loss = averageLoss(moves);
+  const status =
+    loss <= 20
+      ? {
+          label: "Muy sólido",
+          color: "text-emerald-700 dark:text-emerald-300",
+          badge: "bg-emerald-500/15",
+          icon: <CircleCheck className="h-4 w-4" />,
+        }
+      : loss <= 60
+        ? {
+            label: "Bien",
+            color: "text-green-700 dark:text-green-300",
+            badge: "bg-green-500/15",
+            icon: <ThumbsUp className="h-4 w-4" />,
+          }
+        : loss <= 140
+          ? {
+              label: "Mejorable",
+              color: "text-amber-700 dark:text-amber-300",
+              badge: "bg-amber-500/15",
+              icon: <CircleHelp className="h-4 w-4" />,
+            }
+          : {
+              label: "Revisar errores",
+              color: "text-red-700 dark:text-red-300",
+              badge: "bg-red-500/15",
+              icon: <CircleAlert className="h-4 w-4" />,
+            };
+
+  return (
+    <div title={`${moves.length} jugadas · pérdida media ${loss} centipeones`}>
+      <div className="flex items-center gap-2">
+        <span className={`inline-flex rounded-full p-1.5 ${status.badge} ${status.color}`}>
+          {status.icon}
+        </span>
+        <span className={`text-sm font-medium ${status.color}`}>{status.label}</span>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {moves.length} jug. · {loss} cp
+      </p>
+    </div>
+  );
+}
+
+function CategoryBreakdown({ review, rivalName }: { review: LegendGameReview; rivalName: string }) {
+  return (
+    <section
+      className="space-y-3 rounded-lg border border-border bg-card p-3"
+      aria-label="Rendimiento por áreas"
+    >
+      <div>
+        <h4 className="font-semibold">Rendimiento por fases y tácticas</h4>
+        <p className="text-xs text-muted-foreground">
+          Resumen comparativo de tus jugadas y las de la leyenda.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[34rem] text-left text-sm">
+          <thead>
+            <tr className="border-b border-border text-xs text-muted-foreground">
+              <th scope="col" className="px-2 py-2 font-medium">
+                Área
+              </th>
+              <th scope="col" className="px-2 py-2 font-medium">
+                Tú · blancas
+              </th>
+              <th scope="col" className="px-2 py-2 font-medium">
+                {rivalName} · negras
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {REVIEW_CATEGORIES.map((category) => {
+              const whiteMoves = review.moves.filter(
+                (move) => move.color === "w" && move.categories.includes(category.key),
+              );
+              const blackMoves = review.moves.filter(
+                (move) => move.color === "b" && move.categories.includes(category.key),
+              );
+              return (
+                <tr key={category.key} className="border-b border-border last:border-0">
+                  <th scope="row" className="px-2 py-3 font-medium">
+                    {category.label}
+                  </th>
+                  <td className="px-2 py-3">
+                    <CategoryCell moves={whiteMoves} />
+                  </td>
+                  <td className="px-2 py-3">
+                    <CategoryCell moves={blackMoves} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Cálculo orientativo: apertura hasta la jugada 10; final cuando se cambian las damas o quedan
+        pocas piezas. Las tácticas pueden solaparse con otras fases.
+      </p>
+    </section>
+  );
+}
+
 export function LegendReviewPanel({
   review,
   selectedPly,
@@ -152,6 +273,7 @@ export function LegendReviewPanel({
         <SideSummary title="Tú · blancas" moves={whiteMoves} summary={review.white} />
         <SideSummary title={`${rivalName} · negras`} moves={blackMoves} summary={review.black} />
       </div>
+      <CategoryBreakdown review={review} rivalName={rivalName} />
       <div>
         <h4 className="mb-2 font-semibold">
           Jugadas analizadas · toca una para revisar esa posición
